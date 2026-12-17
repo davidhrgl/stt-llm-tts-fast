@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.pytest_cache/
+
+# Node / frontend
+node_modules/
+dist/
+
+# Modelos y audio descargados
+models/
+*.onnx
+*.gguf
+*.bin
+recordings/
+
+# Sistema
+.DS_Store

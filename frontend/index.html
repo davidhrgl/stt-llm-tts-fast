@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Banco de voz</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>Banco de voz <span class="muted">STT → LLM → TTS</span></h1>
+      <span id="status" class="status" data-state="disconnected">Desconectada</span>
+    </header>
+
+    <div id="banner" class="banner" hidden></div>
+
+    <main class="layout">
+      <section class="panel config" aria-labelledby="config-title">
+        <h2 id="config-title">Sesión</h2>
+
+        <label class="field">
+          <span>Idioma</span>
+          <select id="language"></select>
+        </label>
+
+        <label class="field">
+          <span>STT</span>
+          <select id="stt"></select>
+          <small id="stt-info" class="info"></small>
+        </label>
+
+        <label class="field">
+          <span>LLM</span>
+          <select id="llm"></select>
+          <small id="llm-info" class="info"></small>
+        </label>
+
+        <label class="field">
+          <span>TTS</span>
+          <select id="tts"></select>
+          <small id="tts-info" class="info"></small>
+        </label>
+
+        <button id="toggle" class="primary" type="button" disabled>Iniciar conversación</button>
+        <p id="active" class="active" hidden></p>
+        <p class="hint">El idioma y los modelos se aplican al iniciar una sesión nueva.</p>
+      </section>
+
+      <section class="panel chat" aria-labelledby="chat-title">
+        <h2 id="chat-title">Conversación</h2>
+        <ol id="transcript" class="transcript" aria-live="polite">
+          <li class="empty">Inicia una sesión y habla cuando el estado diga «Lista».</li>
+        </ol>
+      </section>
+
+      <section class="panel metrics" aria-labelledby="metrics-title">
+        <h2 id="metrics-title">Latencia por turno <span class="muted">meta ≤ 800 ms</span></h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Fin de turno</th>
+                <th>STT</th>
+                <th>LLM 1er token</th>
+                <th>TTS 1er audio</th>
+                <th>Total</th>
+              </tr>
+            </thead>
+            <tbody id="turns"></tbody>
+            <tfoot>
+              <tr id="summary">
+                <th>Mediana</th>
+                <td>–</td><td>–</td><td>–</td><td>–</td><td>–</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        <p class="hint">«STT» y «Fin de turno» se miden en paralelo desde que dejas de hablar; no se suman.</p>
+      </section>
+    </main>
+
+    <audio id="bot-audio" autoplay></audio>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

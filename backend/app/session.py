@@ -1,0 +1,161 @@
+"""Sesión de voz activa única: crear, reemplazar y cerrar.
+
+Este es el único módulo que conoce el transporte WebRTC. Para telefonía se
+cambiaría aquí el transporte; registro, pipeline y métricas quedan igual.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass, field
+from typing import Any
+
+from loguru import logger
+from pipecat.pipeline.worker import PipelineParams, PipelineWorker
+from pipecat.transports.base_transport import TransportParams
+from pipecat.transports.smallwebrtc.connection import SmallWebRTCConnection
+from pipecat.transports.smallwebrtc.request_handler import (
+    SmallWebRTCPatchRequest,
+    SmallWebRTCRequest,
+    SmallWebRTCRequestHandler,
+)
+from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
+from pipecat.workers.runner import WorkerRunner
+
+from app.ice import allow_loopback_candidates
+from app.metrics import TurnTimer, make_observer
+from app.pipeline import Services, build_pipeline, create_services, warm_up
+from app.registry import Selection
+from app.stt_mlx import release_mlx_memory
+
+allow_loopback_candidates()
+
+
+@dataclass
+class ActiveSession:
+    session_id: str
+    selection: Selection
+    connection: SmallWebRTCConnection
+    worker: PipelineWorker
+    run_task: asyncio.Task = field(repr=False)
+
+
+class SessionManager:
+    """Mantiene como máximo una sesión de voz activa."""
+
+    def __init__(self) -> None:
+        self._handler = SmallWebRTCRequestHandler()
+        self._active: ActiveSession | None = None
+        self._lock = asyncio.Lock()
+
+    @property
+    def active(self) -> ActiveSession | None:
+        return self._active
+
+    async def start(self, request: SmallWebRTCRequest, selection: Selection) -> dict[str, Any]:
+        """Cierra la sesión anterior, prepara los modelos y responde a la oferta WebRTC."""
+        async with self._lock:
+            await self._close_active("reemplazada por una sesión nueva")
+
+            services = await asyncio.to_thread(create_services, selection)
+            await warm_up(services, selection)
+
+            async def on_connection(connection: SmallWebRTCConnection) -> None:
+                self._active = self._launch(connection, services, selection)
+
+            answer = await self._handler.handle_web_request(request, on_connection)
+            if self._active is None:
+                raise RuntimeError("No se pudo arrancar el pipeline de la sesión")
+            logger.info(
+                "Sesión {} lista: idioma={} modelos={}",
+                self._active.session_id,
+                selection.language,
+                selection.ids(),
+            )
+            return {"session_id": answer["pc_id"], **answer}
+
+    async def renegotiate(self, request: SmallWebRTCRequest) -> dict[str, Any]:
+        """Renegociación de la conexión ya abierta (mismo `pc_id`): no cambia los modelos."""
+
+        async def no_new_connection(_connection):
+            raise RuntimeError("La renegociación no debe crear una conexión nueva")
+
+        answer = await self._handler.handle_web_request(request, no_new_connection)
+        return {"session_id": answer["pc_id"], **answer}
+
+    async def add_ice_candidates(self, request: SmallWebRTCPatchRequest) -> None:
+        # Ayuda a diagnosticar sesiones que no conectan (por ejemplo, sin red): si el
+        # navegador no manda ninguna dirección, el problema está de su lado.
+        logger.info(
+            "Candidatas ICE del navegador: {}",
+            ", ".join(" ".join(c.candidate.split()[4:6]) for c in request.candidates) or "ninguna",
+        )
+        await self._handler.handle_patch_request(request)
+
+    async def close(self) -> None:
+        async with self._lock:
+            await self._close_active("cierre del servidor")
+
+    # ------------------------------------------------------------------ interno
+
+    def _launch(
+        self, connection: SmallWebRTCConnection, services: Services, selection: Selection
+    ) -> ActiveSession:
+        transport = SmallWebRTCTransport(
+            webrtc_connection=connection,
+            params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
+        )
+        pipeline = build_pipeline(transport, services, selection.language)
+
+        timer = TurnTimer(language=selection.language, models=selection.ids())
+        worker: PipelineWorker | None = None
+
+        async def send_record(record: dict[str, Any]) -> None:
+            if worker is not None:
+                await worker.rtvi.send_server_message(record)
+
+        worker = PipelineWorker(
+            pipeline,
+            params=PipelineParams(enable_metrics=True),
+            observers=[make_observer(timer, send_record)],
+            idle_timeout_secs=None,
+        )
+
+        session_id = connection.pc_id
+
+        # También salta si WebRTC no llega a conectar: Pipecat cierra la conexión
+        # tras `connection_timeout_secs` (60 s por defecto) y emite la desconexión.
+        @transport.event_handler("on_client_disconnected")
+        async def on_client_disconnected(_transport, _client):
+            logger.info("Cliente desconectado de la sesión {}", session_id)
+            await worker.cancel(reason="cliente desconectado")
+
+        async def run() -> None:
+            runner = WorkerRunner(handle_sigint=False)
+            await runner.add_workers(worker)
+            await runner.run()
+
+        run_task = asyncio.create_task(run(), name=f"session-{session_id}")
+
+        def on_done(_task: asyncio.Task) -> None:
+            if self._active is not None and self._active.session_id == session_id:
+                self._active = None
+                logger.info("Sesión {} liberada", session_id)
+            release_mlx_memory(wait=False)  # sin bloquear el bucle de eventos
+
+        run_task.add_done_callback(on_done)
+        return ActiveSession(session_id, selection, connection, worker, run_task)
+
+    async def _close_active(self, reason: str) -> None:
+        session = self._active
+        if session is None:
+            return
+        logger.info("Cerrando sesión {} ({})", session.session_id, reason)
+        self._active = None
+        await session.worker.cancel(reason=reason)
+        try:
+            await asyncio.wait_for(session.run_task, timeout=5)
+        except (TimeoutError, asyncio.CancelledError):
+            session.run_task.cancel()
+        await session.connection.disconnect()
+        await asyncio.to_thread(release_mlx_memory)

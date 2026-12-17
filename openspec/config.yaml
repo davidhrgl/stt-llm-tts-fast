@@ -1,0 +1,73 @@
+schema: spec-driven
+
+context: |
+  Language: es
+  All artifacts must be written in es.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+
+  Proyecto: stt-llm-tts-fast
+  Banco de pruebas local para un agente de voz modular en cascada
+  (VAD + detección de turno + STT + LLM pequeño + TTS), pensado para
+  validar combinaciones de modelos antes de llevarlas a llamadas telefónicas.
+
+  Objetivos:
+  - Conversación por voz en español o en inglés (idioma elegido al iniciar cada
+    sesión), en tiempo real, totalmente local.
+  - Modelos intercambiables: STT, LLM y TTS se eligen desde una interfaz web
+    sin tocar código; cada combinación se aplica al iniciar una sesión nueva.
+  - Medir y mostrar latencia por componente y por turno (STT, primer token
+    del LLM, primer audio del TTS, total hasta el primer audio) para comparar.
+  - Meta de latencia: 500-800 ms desde que el usuario deja de hablar hasta el
+    primer audio de respuesta.
+
+  Arquitectura acordada:
+  - Backend en Python con FastAPI + Pipecat como orquestador del pipeline.
+  - Registro de modelos en el backend: cada opción sabe crear su servicio.
+  - API HTTP: GET /models (opciones disponibles) y POST /session (inicia un
+    pipeline con la configuración elegida).
+  - Audio entre navegador y backend por WebRTC (transporte WebRTC local de Pipecat).
+  - Interfaz web separada del backend: selección de modelos, conversación y métricas.
+  - El backend debe poder reutilizarse luego con transporte telefónico
+    (Twilio/Telnyx) cambiando solo el transporte.
+
+  Stack inicial (todo en CPU, open source):
+  - VAD: Silero VAD. Fin de turno: Smart Turn v3 (ambos ya integrados en Pipecat).
+  - STT: Whisper small/turbo con faster-whisper (int8). Candidatos posteriores:
+    Qwen3-ASR, Parakeet, Vosk vía sherpa-onnx.
+  - LLM: modelo pequeño (Qwen3 1.7B-4B) servido con Ollama.
+  - TTS: Piper con una voz en español y otra en inglés. Candidatos posteriores: Kokoro, Supertonic.
+
+  Restricciones:
+  - Máquina de desarrollo: MacBook Pro M1 Pro, 16 GB de memoria unificada.
+  - Preferir modelos con licencia que permita uso comercial; señalar las que no.
+  - Mantener el código simple y comprensible; nada de optimizaciones prematuras.
+  - Los nombres de clases de Pipecat cambian entre versiones: verificar contra
+    la versión instalada y sus ejemplos oficiales, no asumir.
+
+rules:
+  proposal:
+    - Indicar siempre qué queda fuera de alcance.
+  tasks:
+    - Dividir las tareas en bloques pequeños y verificables.
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always state what is out of scope
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+# Per-operation guidance (optional)
+# Add advisory guidance for how apply and archive work should be conducted.
+# This is separate from artifact rules above.
+# Example:
+#   operations:
+#     apply:
+#       guidance:
+#         - Keep test summaries concise
+#     archive:
+#       guidance:
+#         - Summarize the archive outcome before finishing
