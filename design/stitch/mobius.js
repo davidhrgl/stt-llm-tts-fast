@@ -1,0 +1,194 @@
+// Banda de Möbius (WebGL2) vista a través de un cristal acanalado.
+// Con audio real: window.mobius.set({ pitch: 0..1, level: 0..1 }). set(null) = demostración.
+(function () {
+  const cv = document.getElementById('mobius-canvas');
+  const gl = cv.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false });
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const clamp = x => Math.max(0, Math.min(1, x)), smooth = x => { x = clamp(x); return x * x * (3 - 2 * x); };
+  let ext = null;
+  window.mobius = { set: v => { ext = v; } };
+  if (!gl) return;
+
+  const VS = `#version 300 es
+  precision highp float; precision highp int;
+  layout(location=0) in vec4 a;            // u, v (o altura), través, azar
+  uniform float t, level, w; uniform int kind; uniform vec2 scale; uniform float cy;
+  out vec3 P; out vec4 A;
+  const float TAU = 6.2831853;
+  float hash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
+  vec3 C(float u) { return vec3(2.1 * cos(u), .47 * sin(2. * u) + .04 * sin(2. * u + t), .7 * sin(u)); }
+  void main() {
+    float u = a.x; vec3 c = C(u), T = normalize(C(u + .01) - c), p;
+    vec3 N = normalize(vec3(-T.z, 0., T.x));
+    float phi = u * .5 - .8 + .16 * sin(t * .5);   // media vuelta: una sola cara
+    if (kind == 2) phi += (hash(a.w + 5.) - .5) * 5.;
+    vec3 W = cos(phi) * vec3(0, 1, 0) + sin(phi) * N;
+    if (kind == 0) {
+      float h = (.50 + .07 * sin(3. * u - t * 1.6) * level) * mix(.3, 1., w);
+      p = c + W * a.y * h + normalize(cross(T, W)) * .07 * sin(a.y * 3. + u * 2. + t) * level;
+    } else if (kind == 1) {
+      float s = sign(a.y), h = abs(a.y);
+      float H = (.74 + .16 * sin(u * 4. - t * 3.) * level) * mix(.3, 1., w);
+      float leaf = .050 * pow(1. - h, .85) * (.6 + 1.7 * h);
+      p = c + W * s * h * H + T * (a.z * leaf + .10 * h * h) + cross(T, W) * .05 * sin(h * 3.);
+    } else {
+      float r = hash(a.w), beat = .5 + .5 * sin(t * (6. + 8. * hash(a.w + 9.)) + r * TAU);
+      float burst = pow(.5 + .5 * sin(u * 5. + t * 1.7), 2.);
+      float H = (.17 + .36 * r * beat + .68 * pow(r, 5.) * (.35 + burst)) * mix(.25, 1., w) * (.6 + .4 * level);
+      p = c + W * a.y * H + T * (a.z * .040 * (1. - a.y) + (hash(a.w + 3.) - .5) * .22 * a.y);
+    }
+    P = p; A = a;
+    float ry = .2 * sin(t * .3), rx = .3;
+    p.xz = mat2(cos(ry), -sin(ry), sin(ry), cos(ry)) * p.xz;
+    p.yz = mat2(cos(rx), sin(rx), -sin(rx), cos(rx)) * p.yz;
+    p.xy = mat2(.995, .1, -.1, .995) * p.xy;
+    float k = 6. / (6. - p.z);
+    P = p;
+    gl_Position = vec4(p.xy * k * scale + vec2(0, cy), -p.z * .3, 1);
+  }`;
+  const FS = `#version 300 es
+  precision highp float; precision highp int;
+  in vec3 P; in vec4 A; out vec4 o;
+  uniform float t, w, claro; uniform int kind;
+  vec3 LIME, VIO, COB, ICE;                 // en modo claro, tonos algo más hondos para que se distingan sobre blanco
+  vec3 ramp(float x) {
+    x = fract(x) * 4.; float f = smoothstep(0., 1., fract(x));
+    return x < 1. ? mix(LIME, VIO, f) : x < 2. ? mix(VIO, COB, f) : x < 3. ? mix(COB, VIO, f) : mix(VIO, LIME, f);
+  }
+  void main() {
+    LIME = mix(vec3(.655, 1., .514), vec3(.55, .92, .47), claro); VIO = mix(vec3(.616, .482, 1.), vec3(.69, .59, 1.), claro);
+    COB = mix(vec3(.18, .36, .86), vec3(.42, .55, .95), claro); ICE = vec3(.933, .949, 1.);
+    vec3 n = normalize(cross(dFdx(P), dFdy(P))); if (n.z < 0.) n = -n;
+    float u = A.x / 6.2831853, f = 1. - n.z, spec = pow(max(dot(n, normalize(vec3(-.35, .75, .55))), 0.), 14.);
+    vec3 c; float al;
+    if (kind == 0) {
+      float v = abs(A.y), edge = smoothstep(.965, .995, v), rim = smoothstep(.55, 1., v);
+      float inner = smoothstep(.52, .40, v) * smoothstep(.05, .42, v);      // segunda lámina, como un pliegue
+      c = ramp(u + t * .03 + A.y * .10);
+      al = .13 + .30 * f * f + .22 * rim + .24 * inner + .25 * spec;
+      c = mix(c, mix(ICE, c * .80, claro), .30 * spec + .45 * edge); al = max(al * (1. + .5 * claro), edge * .95) * w;
+    } else if (kind == 1) {
+      float h = abs(A.y);
+      c = ramp(u + t * .03 + h * .12 * sign(A.y));
+      float lit = .5 + .5 * A.z;
+      c = mix(c * mix(.42, .90, claro), mix(c, ICE, .22), smoothstep(0., 1., lit)) + ICE * .35 * smoothstep(.16, 0., h);
+      al = .88 * smoothstep(0., .35, w);
+    } else {
+      c = ramp(u + t * .03 + (fract(A.w * .37) - .5) * .16);
+      c = mix(c * mix(.38, .89, claro), mix(c, ICE, .18), smoothstep(-.4, .4, A.z) * .75 + .25 * A.y);
+      al = .92 * smoothstep(0., .35, w);
+    }
+    if (kind != 0) c = mix(c, ICE, .26 * claro);      // púas opacas: más suaves sobre blanco
+    o = vec4(c * al, al * (kind == 0 ? mix(.55, 1., claro) : 1.));
+  }`;
+  const VQ = `#version 300 es
+  void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0, 1); }`;
+  const FQ = `#version 300 es
+  precision highp float; precision highp int;
+  uniform sampler2D s; uniform vec2 res; uniform float dpr, claro; out vec4 o;
+  void main() {
+    vec2 px = gl_FragCoord.xy, uv = px / res;
+    float rib = 15. * dpr, f = fract(px.x / rib) - .5;                       // f: posición dentro de cada canal
+    vec2 q = uv + vec2(f * abs(f) * 15. * dpr / res.x, 0);                   // cada canal actúa de lente
+    vec4 c = .72 * textureLod(s, q, 0.) + .28 * textureLod(s, q, 2.);
+    vec4 st = vec4(0); float sum = 0.;                                       // estelas verticales en el vidrio
+    for (int i = -7; i <= 7; i++) {
+      float g = exp(-float(i * i) / 16.); sum += g;
+      st += g * textureLod(s, vec2((floor(px.x / rib) + .5) * rib / res.x, uv.y + float(i) * .022), 4.);
+    }
+    st /= sum;
+    vec4 halo = textureLod(s, uv, 6.);
+    float mas = 1. - .45 * claro;
+    c += (st * (.38 + .50 * smoothstep(-.1, .5, f)) + halo * .28) * mix(1., (1. - c.a) * mas, claro);
+    float line = smoothstep(.40, .5, f), dark = smoothstep(-.30, -.5, f);
+    float mask = smoothstep(0., .22, uv.y) * smoothstep(1., .8, uv.y);
+    c.rgb *= 1. - mix(.22, .10, claro) * dark;
+    c += mix(vec4(.75, .78, 1., 1.) * .075, vec4(.12, .23, .54, 1.) * .07 * (1. - c.a), claro) * line * mask;
+    c = min(c, vec4(1)); c.a = clamp(max(c.a, max(c.r, max(c.g, c.b))), 0., 1.);
+    o = c;
+  }`;
+  function program(v, f) {
+    const p = gl.createProgram();
+    [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]].forEach(([k, src]) => {
+      const s = gl.createShader(k); gl.shaderSource(s, src); gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      gl.attachShader(p, s);
+    });
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    return new Proxy({ p }, { get: (o, k) => k === 'p' ? p : (o[k] ??= gl.getUniformLocation(p, k)) });
+  }
+  const scene = program(VS, FS), glass = program(VQ, FQ), TAU = Math.PI * 2;
+
+  function mesh(fill) {
+    const d = []; fill((...v) => d.push(...v));
+    const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+    return { vao, n: d.length / 4 };
+  }
+  const quad = (add, a, b, c, d) => [a, b, c, b, d, c].forEach(v => add(...v));
+  const meshes = [
+    mesh(add => { const N = 260, M = 40;
+      for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) {
+        const u = i / N * TAU, u2 = (i + 1) / N * TAU, v = j / M * 2 - 1, v2 = (j + 1) / M * 2 - 1;
+        quad(add, [u, v, 0, 0], [u2, v, 0, 0], [u, v2, 0, 0], [u2, v2, 0, 0]);
+      } }),
+    mesh(add => { const N = 96, M = 14;
+      for (let i = 0; i < N; i++) for (const s of [1, -1]) for (let j = 0; j < M; j++) {
+        const u = i / N * TAU, h = s * (j / M + 1e-4), h2 = s * (j + 1) / M;
+        quad(add, [u, h, -1, i], [u, h, 1, i], [u, h2, -1, i], [u, h2, 1, i]);
+      } }),
+    mesh(add => { const N = 1900;
+      for (let i = 0; i < N; i++) { const u = i / N * TAU; add(u, 0, -1, i); add(u, 0, 1, i); add(u, 1, 0, i); } }),
+  ];
+
+  let W = 0, H = 0, D = 1, tex, msaa, resolve;
+  function resize() {
+    const r = cv.getBoundingClientRect(), nd = Math.min(devicePixelRatio || 1, 2);
+    const w = Math.round(r.width * nd), h = Math.round(r.height * nd);
+    if (!w || !h || (w === W && h === H)) return;
+    W = cv.width = w; H = cv.height = h; D = nd;
+    [tex && gl.deleteTexture(tex), msaa && gl.deleteFramebuffer(msaa.f), msaa && msaa.r.forEach(x => gl.deleteRenderbuffer(x)), resolve && gl.deleteFramebuffer(resolve)];
+    tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(W, H))) + 1, gl.RGBA8, W, H);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+    resolve = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, resolve);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    msaa = { f: gl.createFramebuffer(), r: [] }; gl.bindFramebuffer(gl.FRAMEBUFFER, msaa.f);
+    for (const [fmt, at] of [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]]) {
+      const b = gl.createRenderbuffer(); msaa.r.push(b); gl.bindRenderbuffer(gl.RENDERBUFFER, b);
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, 4, fmt, W, H);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, b);
+    }
+  }
+  function draw(t) {
+    resize(); if (!W) return;
+    const cyc = (t * 0.16) % 2, demo = smooth((cyc < 1 ? cyc : 2 - cyc) * 1.3 - 0.15);
+    const claro = document.documentElement.dataset.tema === 'claro' ? 1 : 0;
+    const pitch = clamp(ext ? ext.pitch : still ? 0 : demo);
+    const level = clamp(ext ? ext.level : 0.75 + 0.25 * Math.sin(t * 5) * Math.sin(t * 1.7));
+    const low = clamp(1 - 2 * pitch), high = clamp(2 * pitch - 1), mid = 1 - low - high;
+    const S = Math.min(W / 5.5, H / 3.25) * (1 - 0.1 * (1 - low));   // deja sitio a las puntas
+    gl.viewport(0, 0, W, H); gl.bindFramebuffer(gl.FRAMEBUFFER, msaa.f);
+    gl.clearColor(0, 0, 0, 0); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(scene.p); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.uniform1f(scene.t, t); gl.uniform1f(scene.claro, claro); gl.uniform1f(scene.level, level);
+    gl.uniform2f(scene.scale, 2 * S / W, 2 * S / H); gl.uniform1f(scene.cy, 0.12);
+    [[2, high], [1, mid], [0, low]].forEach(([k, w]) => {
+      if (w < 0.01) return;
+      k ? gl.enable(gl.DEPTH_TEST) : gl.disable(gl.DEPTH_TEST);
+      gl.uniform1i(scene.kind, k); gl.uniform1f(scene.w, w);
+      gl.bindVertexArray(meshes[k].vao); gl.drawArrays(gl.TRIANGLES, 0, meshes[k].n);
+    });
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, msaa.f); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, resolve);
+    gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindTexture(gl.TEXTURE_2D, tex); gl.generateMipmap(gl.TEXTURE_2D);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+    gl.useProgram(glass.p); gl.uniform2f(glass.res, W, H); gl.uniform1f(glass.claro, claro); gl.uniform1f(glass.dpr, D * clamp(W / D / 918 - 1) * 0.6 + D);   // canales proporcionales al tamaño
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  if (still) { draw(1); addEventListener('resize', () => draw(1)); }
+  else (function loop(ms) { draw(ms / 1000); requestAnimationFrame(loop); })(performance.now());
+})();

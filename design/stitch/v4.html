@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="es" data-tema="oscuro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ollinmind · Banco de voz</title>
+<script>
+  // Antes de pintar, para que no parpadee: elección guardada o preferencia del sistema.
+  (function () {
+    let t = null; try { t = localStorage.getItem('tema'); } catch {}
+    document.documentElement.dataset.tema = t || (matchMedia('(prefers-color-scheme: light)').matches ? 'claro' : 'oscuro');
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined&display=block">
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body data-sesion="lista">
+<div class="app">
+  <aside class="rail">
+    <svg class="simbolo" viewBox="0 0 36 36" fill="none" role="img" aria-label="ollinmind">
+      <circle cx="18" cy="18" r="14" stroke="currentColor" stroke-width="3" stroke-linecap="round" pathLength="360" stroke-dasharray="66 24" stroke-dashoffset="-12"/>
+      <circle cx="18" cy="18" r="4.5" fill="#9D7BFF"/>
+    </svg>
+    <nav aria-label="Secciones">
+      <a href="#voz" aria-current="true"><span class="ico" aria-hidden="true">graphic_eq</span><span>Voz</span></a>
+    </nav>
+    <p class="marca"><b>ollin</b>mind</p>
+  </aside>
+
+  <header class="barra">
+    <h1>Banco de voz</h1><span class="ruta">STT → LLM → TTS</span>
+    <span id="estado" class="etiqueta" role="status">Lista</span>
+    <button id="tema" class="redondo" type="button"><span class="ico" aria-hidden="true">light_mode</span></button>
+  </header>
+
+  <section class="tarjeta sesion" aria-labelledby="t-sesion">
+    <div class="cabecera"><h2 id="t-sesion">Sesión</h2><button id="toggle" class="primario" type="button">Terminar</button></div>
+    <div class="campos">
+      <label><span>Idioma</span><select><button type="button"><selectedcontent></selectedcontent></button><option>Español</option><option>English</option></select></label>
+      <label><span>STT</span><select><button type="button"><selectedcontent></selectedcontent></button>
+        <option data-licencia="MIT">Whisper small (faster-whisper, int8)</option>
+        <option data-licencia="MIT">Whisper large-v3-turbo (faster-whisper, int8)</option>
+        <option data-licencia="Apache-2.0">Qwen3-ASR 0.6B (MLX)</option>
+        <option data-licencia="Apache-2.0">Qwen3-ASR 1.7B (MLX)</option>
+        <option data-licencia="CC-BY-4.0">Parakeet TDT 0.6B v3 (MLX)</option></select><small></small></label>
+      <label><span>LLM</span><select><button type="button"><selectedcontent></selectedcontent></button>
+        <option data-licencia="Apache-2.0">Qwen3 1.7B (Ollama)</option>
+        <option data-licencia="Apache-2.0">Qwen3 4B Instruct 2507 (Ollama)</option></select><small></small></label>
+      <label><span>TTS</span><select><button type="button"><selectedcontent></selectedcontent></button>
+        <option data-licencia="Voz Apache-2.0 · GPL-3.0">Piper es_MX claude (high)</option>
+        <option data-licencia="Apache-2.0 · GPL-3.0">Kokoro 82M v1.0 (ONNX)</option>
+        <option data-licencia="OpenRAIL-M · MIT">Supertonic 3 (ONNX)</option></select><small></small></label>
+    </div>
+    <p class="nota">El idioma y los modelos se aplican al iniciar una sesión nueva.</p>
+  </section>
+
+  <section id="voz" class="tarjeta voz" aria-label="Visualizador de voz">
+    <canvas id="mobius-canvas" aria-hidden="true"></canvas>
+    <p class="aviso"><i></i><span id="aviso">Agente hablando</span></p>
+    <button id="mic" type="button"><span class="ico" aria-hidden="true">mic</span></button>
+  </section>
+
+  <section id="latencia" class="medianas" aria-labelledby="t-medianas">
+    <h2 id="t-medianas">Mediana de la sesión (3)</h2>
+    <div class="cifras">
+      <div class="tarjeta"><span>Fin de turno</span><b>210 ms</b></div>
+      <div class="tarjeta"><span>STT</span><b>240 ms</b></div>
+      <div class="tarjeta"><span>LLM 1er token</span><b>180 ms</b></div>
+      <div class="tarjeta"><span>TTS 1er audio</span><b>95 ms</b></div>
+      <div class="total"><span>Total</span><b>690 ms</b><small>meta ≤ 800 ms</small></div>
+    </div>
+  </section>
+
+  <section class="tarjeta turnos" aria-labelledby="t-turnos">
+    <h2 id="t-turnos">Latencia por turno</h2>
+    <div class="desliza"><table>
+      <thead><tr><th>#</th><th>Fin de turno</th><th>STT</th><th>LLM 1er token</th><th>TTS 1er audio</th><th>Total</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>210 ms</td><td>240 ms</td><td>180 ms</td><td>95 ms</td><td><b>650 ms</b><span class="etiqueta lima">En meta</span></td></tr>
+        <tr><td>2</td><td>205 ms</td><td>236 ms</td><td>172 ms</td><td>90 ms</td><td><b>690 ms</b><span class="etiqueta lima">En meta</span></td></tr>
+        <tr><td>3</td><td>260 ms</td><td>410 ms</td><td>390 ms</td><td>140 ms</td><td><b>1200 ms</b><span class="etiqueta violeta">Sobre meta</span></td></tr>
+        <tr class="tenue"><td>4</td><td>220 ms</td><td>251 ms</td><td>–</td><td>–</td><td><span class="etiqueta">Incompleto</span></td></tr>
+      </tbody>
+      <tfoot><tr><td>Mediana (3)</td><td>210 ms</td><td>240 ms</td><td>180 ms</td><td>95 ms</td><td>690 ms</td></tr></tfoot>
+    </table></div>
+    <p class="nota">«STT» y «Fin de turno» se miden en paralelo desde que dejas de hablar; no se suman.</p>
+  </section>
+
+  <aside id="conversacion" class="chat" aria-labelledby="t-chat">
+    <h2 id="t-chat">Conversación</h2>
+    <ol>
+      <li class="yo">Hola, ¿me escuchas bien?</li>
+      <li>Sí, te escucho perfecto. ¿En qué te ayudo?</li>
+      <li class="yo">¿Qué es una banda de Möbius?</li>
+      <li>Es una superficie con una sola cara y un solo borde. Si la recorres completa, vuelves al inicio del otro lado.</li>
+      <li class="yo">Dame un ejemplo cotidiano.</li>
+      <li>Algunas bandas transportadoras<i class="cursor"></i></li>
+    </ol>
+    <p id="en-uso"></p>
+  </aside>
+</div>
+<script src="mobius.js"></script>
+<script src="sesion.js"></script>
+</body>
+</html>

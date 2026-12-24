@@ -1,11 +1,11 @@
 # stt-llm-tts-fast
 
-Banco de pruebas local de un agente de voz en cascada: VAD → fin de turno → STT → LLM pequeño → TTS, todo en CPU. Sirve para comparar combinaciones de modelos y medir la latencia de cada turno, en español o en inglés.
+Banco de pruebas local de un agente de voz en cascada: VAD → fin de turno → STT → LLM pequeño → TTS, todo en tu equipo. Sirve para comparar combinaciones de modelos y medir la latencia de cada turno, en español o en inglés.
 
 | Parte | Qué es | Guía |
 |---|---|---|
 | `backend/` | FastAPI + Pipecat: catálogo de modelos, sesión de voz por WebRTC y métricas | [backend/README.md](backend/README.md) |
-| `frontend/` | Consola web (Vite + TypeScript): selectores, conversación y tabla de latencia | [frontend/README.md](frontend/README.md) |
+| `frontend/` | Consola web (Vite + TypeScript): selectores, conversación, banda animada con la voz del agente y latencia, en modo claro y oscuro | [frontend/README.md](frontend/README.md) |
 | `openspec/` | Especificaciones y cambios (OpenSpec) | `openspec list` |
 
 ## Arranque rápido

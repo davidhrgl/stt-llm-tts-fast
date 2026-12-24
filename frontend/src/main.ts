@@ -13,17 +13,20 @@ import {
   isTurnMetrics,
   optionsFor,
   selectionProblem,
-  summarize,
 } from "./catalog";
-
-type Status = "disconnected" | "connecting" | "ready" | "error";
-
-const STATUS_LABEL: Record<Status, string> = {
-  disconnected: "Desconectada",
-  connecting: "Conectando…",
-  ready: "Lista",
-  error: "Error",
-};
+import { startMobius } from "./mobius";
+import { initTheme } from "./theme";
+import {
+  GOAL_LABEL,
+  STATUS_LABEL,
+  type Status,
+  formatMs,
+  micLabel,
+  shortName,
+  summaryView,
+  voiceNotice,
+} from "./view";
+import { VoiceMeter } from "./voice-level";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -46,6 +49,10 @@ const ui = {
   transcript: $<HTMLOListElement>("transcript"),
   turns: $<HTMLTableSectionElement>("turns"),
   summary: $<HTMLTableRowElement>("summary"),
+  summaryTitle: $<HTMLHeadingElement>("summary-title"),
+  summaryCards: $<HTMLDivElement>("summary-cards"),
+  notice: $<HTMLSpanElement>("notice"),
+  mic: $<HTMLButtonElement>("mic"),
   audio: $<HTMLAudioElement>("bot-audio"),
 };
 
@@ -54,6 +61,9 @@ let client: PipecatClient | null = null;
 let status: Status = "disconnected";
 let turns: TurnMetrics[] = [];
 let botLine: HTMLLIElement | null = null;
+let botSpeaking = false;
+let muted = false;
+const voiceMeter = new VoiceMeter();
 
 // ------------------------------------------------------------------ estado general
 
@@ -61,12 +71,30 @@ function setStatus(next: Status) {
   status = next;
   ui.status.dataset.state = next;
   ui.status.textContent = STATUS_LABEL[next];
+  document.body.dataset.session = next;
+  if (next !== "ready") {
+    botSpeaking = false;
+    muted = false;
+    endBotReply();
+  }
+  if (next === "disconnected" || next === "error") voiceMeter.stop();
+  renderVoice();
   const inSession = next === "connecting" || next === "ready";
   ui.language.disabled = inSession || !catalog;
   for (const c of CATEGORIES) ui.selects[c].disabled = inSession || !catalog;
   ui.toggle.dataset.active = String(inSession);
   ui.toggle.textContent = inSession ? "Terminar" : "Iniciar conversación";
   updateToggle();
+}
+
+/** Aviso sobre la banda y botón de micrófono. */
+function renderVoice() {
+  ui.notice.textContent = voiceNotice(status, botSpeaking, muted);
+  ui.mic.disabled = status !== "ready";
+  ui.mic.setAttribute("aria-pressed", String(muted));
+  ui.mic.title = micLabel(status, muted);
+  ui.mic.setAttribute("aria-label", ui.mic.title);
+  ui.mic.querySelector("use")!.setAttribute("href", muted ? "#i-mic-off" : "#i-mic");
 }
 
 function showError(message: string | null) {
@@ -92,7 +120,9 @@ function updateToggle() {
 // ------------------------------------------------------------------ selectores
 
 function fillSelect(select: HTMLSelectElement, options: { id: string; label: string; disabled: boolean }[]) {
-  select.replaceChildren(
+  // Solo las opciones: el <button> del <select> es el que permite darle estilo.
+  select.querySelectorAll("option").forEach((o) => o.remove());
+  select.append(
     ...options.map((o) => {
       const el = document.createElement("option");
       el.value = o.id;
@@ -108,8 +138,9 @@ function renderInfo(category: Category) {
   const model = catalog[category].find((m) => m.id === ui.selects[category].value);
   const view = optionsFor(catalog, category, ui.language.value).find((o) => o.id === model?.id);
   const info = ui.infos[category];
-  info.classList.toggle("problem", Boolean(view?.why));
+  info.classList.toggle("problema", Boolean(view?.why));
   info.textContent = view?.why ? `No se puede usar: ${view.why}` : model ? `Licencia: ${model.license}` : "";
+  if (view?.why) info.insertAdjacentHTML("afterbegin", '<svg class="ico" aria-hidden="true"><use href="#i-aviso" /></svg>');
 }
 
 /** Rellena los selectores de modelos para un idioma y elige sus valores por defecto. */
@@ -136,13 +167,9 @@ async function loadCatalog() {
     return;
   }
   showError(null);
-  ui.language.replaceChildren(
-    ...catalog.languages.map((l) => {
-      const el = document.createElement("option");
-      el.value = l.id;
-      el.textContent = l.name;
-      return el;
-    }),
+  fillSelect(
+    ui.language,
+    catalog.languages.map((l) => ({ id: l.id, label: l.name, disabled: false })),
   );
   ui.language.value = defaultLanguage(catalog);
   applyLanguage(ui.language.value);
@@ -168,9 +195,9 @@ function clearConversation() {
 }
 
 function addLine(role: "user" | "bot", text: string): HTMLLIElement {
-  ui.transcript.querySelector(".empty")?.remove();
+  ui.transcript.querySelector(".vacio")?.remove();
   const li = document.createElement("li");
-  li.className = role;
+  li.className = role === "user" ? "yo" : "";
   li.textContent = text;
   ui.transcript.append(li);
   ui.transcript.scrollTop = ui.transcript.scrollHeight;
@@ -180,39 +207,56 @@ function addLine(role: "user" | "bot", text: string): HTMLLIElement {
 function addBotText(text: string) {
   if (!botLine) botLine = addLine("bot", text.trim());
   else botLine.textContent = `${botLine.textContent} ${text.trim()}`;
+  botLine.classList.add("respondiendo");
   ui.transcript.scrollTop = ui.transcript.scrollHeight;
+}
+
+/** Quita el cursor del mensaje que el agente estaba diciendo. */
+function endBotReply() {
+  ui.transcript.querySelector(".respondiendo")?.classList.remove("respondiendo");
 }
 
 // ------------------------------------------------------------------ métricas
 
-const fmt = (v: number | null) => (v === null ? "–" : `${v} ms`);
-
 function addTurn(turn: TurnMetrics) {
   turns.push(turn);
+  const goal = goalStatus(turn);
   const row = document.createElement("tr");
-  row.dataset.goal = goalStatus(turn);
-  const cells = [
-    String(turn.turn),
-    ...MEASURES.map((m) => (m === "total_ms" && !turn.complete ? "incompleto" : fmt(turn[m]))),
-  ];
-  row.replaceChildren(
-    ...cells.map((text, i) => {
-      const td = document.createElement(i === 0 ? "th" : "td");
-      td.textContent = text;
-      if (i === cells.length - 1) td.className = "total";
+  if (goal === "incomplete") row.className = "tenue";
+  const number = document.createElement("th");
+  number.scope = "row";
+  number.textContent = String(turn.turn);
+  const cells = MEASURES.map((m) => {
+    const td = document.createElement("td");
+    if (m !== "total_ms") {
+      td.textContent = formatMs(turn[m]);
       return td;
-    }),
-  );
+    }
+    if (goal !== "incomplete") {
+      const total = document.createElement("b");
+      total.textContent = formatMs(turn.total_ms);
+      td.append(total);
+    }
+    const label = document.createElement("span");
+    label.className = "etiqueta";
+    label.dataset.goal = goal;
+    label.textContent = GOAL_LABEL[goal];
+    td.append(label);
+    return td;
+  });
+  row.append(number, ...cells);
   row.title = `${turn.language} · ${turn.models.stt} · ${turn.models.llm} · ${turn.models.tts}`;
   ui.turns.append(row);
   renderSummary();
 }
 
 function renderSummary() {
-  const s = summarize(turns);
+  const { count, values } = summaryView(turns);
   const cells = ui.summary.querySelectorAll("td");
-  MEASURES.forEach((m, i) => (cells[i].textContent = fmt(s[m])));
-  ui.summary.querySelector("th")!.textContent = `Mediana (${s.count})`;
+  const cards = ui.summaryCards.querySelectorAll("b");
+  values.forEach((v, i) => (cells[i].textContent = cards[i].textContent = v));
+  ui.summary.querySelector("th")!.textContent = `Mediana (${count})`;
+  ui.summaryTitle.textContent = `Mediana de la sesión (${count})`;
 }
 
 // ------------------------------------------------------------------ sesión
@@ -231,6 +275,7 @@ async function start() {
   if (!catalog) return;
   const selection = currentSelection();
   showError(null);
+  voiceMeter.start(); // aquí, mientras dura el clic: después el navegador lo bloquearía
 
   if (!(await micAvailable())) {
     showError("No hay acceso al micrófono. Permítelo en el navegador para conversar.");
@@ -240,9 +285,10 @@ async function start() {
 
   clearConversation();
   setStatus("connecting");
-  const languageName = catalog.languages.find((l) => l.id === selection.language)?.name ?? selection.language;
   ui.active.hidden = false;
-  ui.active.textContent = `En uso: ${languageName} · ${selection.stt} · ${selection.llm} · ${selection.tts}`;
+  ui.active.textContent = `En uso: ${[ui.language, ui.selects.stt, ui.selects.llm, ui.selects.tts]
+    .map((s) => shortName(s.selectedOptions[0].text))
+    .join(" · ")}`;
 
   const current = new PipecatClient({
     // Sin `mediaManager`, el transporte usa DailyMediaManager, que descarga código de
@@ -257,11 +303,24 @@ async function start() {
         if (client !== current) return;
         if (!participant?.local && track.kind === "audio") {
           ui.audio.srcObject = new MediaStream([track]);
+          voiceMeter.listen(track);
         }
       },
       onUserStartedSpeaking: () => {
         if (client !== current) return;
         botLine = null;
+        endBotReply();
+      },
+      onBotStartedSpeaking: () => {
+        if (client !== current) return;
+        botSpeaking = true;
+        renderVoice();
+      },
+      onBotStoppedSpeaking: () => {
+        if (client !== current) return;
+        botSpeaking = false;
+        endBotReply();
+        renderVoice();
       },
       onUserTranscript: (data) => {
         if (client !== current) return;
@@ -343,4 +402,14 @@ ui.toggle.addEventListener("click", () => {
   else void start();
 });
 
+ui.mic.addEventListener("click", () => {
+  if (status !== "ready" || !client) return;
+  muted = !muted;
+  client.enableMic(!muted);
+  renderVoice();
+});
+
+initTheme($<HTMLButtonElement>("theme"));
+startMobius($<HTMLCanvasElement>("mobius"), (now) => voiceMeter.read(now));
+renderVoice();
 void loadCatalog();

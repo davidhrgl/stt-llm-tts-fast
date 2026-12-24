@@ -1,84 +1,110 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-tema="oscuro">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Banco de voz</title>
+    <title>ollinmind · Banco de voz</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36' fill='none'%3E%3Ccircle cx='18' cy='18' r='14' stroke='%239D7BFF' stroke-width='4' stroke-linecap='round' pathLength='360' stroke-dasharray='66 24' stroke-dashoffset='-12'/%3E%3Ccircle cx='18' cy='18' r='5' fill='%239D7BFF'/%3E%3C/svg%3E" />
+    <script>
+      // Antes de pintar, para que no parpadee. Misma regla que resolveTheme() en src/theme.ts.
+      (function () {
+        let t = null;
+        try { t = localStorage.getItem("tema"); } catch {}
+        if (t !== "claro" && t !== "oscuro") t = matchMedia("(prefers-color-scheme: light)").matches ? "claro" : "oscuro";
+        document.documentElement.dataset.tema = t;
+      })();
+    </script>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
-  <body>
-    <header class="topbar">
-      <h1>Banco de voz <span class="muted">STT → LLM → TTS</span></h1>
-      <span id="status" class="status" data-state="disconnected">Desconectada</span>
-    </header>
+  <body data-session="disconnected">
+    <!-- Iconos: Material Symbols Outlined (Google, Apache-2.0) -->
+    <svg hidden>
+      <symbol id="i-voz" viewBox="0 -960 960 960"><path d="M280-240v-480h80v480h-80ZM440-80v-800h80v800h-80ZM120-400v-160h80v160h-80Zm480 160v-480h80v480h-80Zm160-160v-160h80v160h-80Z" /></symbol>
+      <symbol id="i-mic" viewBox="0 -960 960 960"><path d="M480-400q-50 0-85-35t-35-85v-240q0-50 35-85t85-35q50 0 85 35t35 85v240q0 50-35 85t-85 35Zm0-240Zm-40 520v-123q-104-14-172-93t-68-184h80q0 83 58.5 141.5T480-320q83 0 141.5-58.5T680-520h80q0 105-68 184t-172 93v123h-80Zm40-360q17 0 28.5-11.5T520-520v-240q0-17-11.5-28.5T480-800q-17 0-28.5 11.5T440-760v240q0 17 11.5 28.5T480-480Z" /></symbol>
+      <symbol id="i-mic-off" viewBox="0 -960 960 960"><path d="m710-362-58-58q14-23 21-48t7-52h80q0 44-13 83.5T710-362ZM480-594Zm112 112-72-72v-206q0-17-11.5-28.5T480-800q-17 0-28.5 11.5T440-760v126l-80-80v-46q0-50 35-85t85-35q50 0 85 35t35 85v240q0 11-2.5 20t-5.5 18ZM440-120v-123q-104-14-172-93t-68-184h80q0 83 57.5 141.5T480-320q34 0 64.5-10.5T600-360l57 57q-29 23-63.5 39T520-243v123h-80Zm352 64L56-792l56-56 736 736-56 56Z" /></symbol>
+      <symbol id="i-claro" viewBox="0 -960 960 960"><path d="M480-360q50 0 85-35t35-85q0-50-35-85t-85-35q-50 0-85 35t-35 85q0 50 35 85t85 35Zm0 80q-83 0-141.5-58.5T280-480q0-83 58.5-141.5T480-680q83 0 141.5 58.5T680-480q0 83-58.5 141.5T480-280ZM200-440H40v-80h160v80Zm720 0H760v-80h160v80ZM440-760v-160h80v160h-80Zm0 720v-160h80v160h-80ZM256-650l-101-97 57-59 96 100-52 56Zm492 496-97-101 53-55 101 97-57 59Zm-98-550 97-101 59 57-100 96-56-52ZM154-212l101-97 55 53-97 101-59-57Zm326-268Z" /></symbol>
+      <symbol id="i-oscuro" viewBox="0 -960 960 960"><path d="M480-120q-150 0-255-105T120-480q0-150 105-255t255-105q14 0 27.5 1t26.5 3q-41 29-65.5 75.5T444-660q0 90 63 153t153 63q55 0 101-24.5t75-65.5q2 13 3 26.5t1 27.5q0 150-105 255T480-120Zm0-80q88 0 158-48.5T740-375q-20 5-40 8t-40 3q-123 0-209.5-86.5T364-660q0-20 3-40t8-40q-78 32-126.5 102T200-480q0 116 82 198t198 82Zm-10-270Z" /></symbol>
+      <symbol id="i-aviso" viewBox="0 -960 960 960"><path d="m40-120 440-760 440 760H40Zm138-80h604L480-720 178-200Zm302-40q17 0 28.5-11.5T520-280q0-17-11.5-28.5T480-320q-17 0-28.5 11.5T440-280q0 17 11.5 28.5T480-240Zm-40-120h80v-200h-80v200Zm40-100Z" /></symbol>
+    </svg>
 
-    <div id="banner" class="banner" hidden></div>
+    <div class="app">
+      <aside class="rail">
+        <svg class="simbolo" viewBox="0 0 36 36" fill="none" role="img" aria-label="ollinmind">
+          <circle cx="18" cy="18" r="14" stroke="currentColor" stroke-width="3" stroke-linecap="round" pathLength="360" stroke-dasharray="66 24" stroke-dashoffset="-12" />
+          <circle cx="18" cy="18" r="4.5" fill="#9D7BFF" />
+        </svg>
+        <nav aria-label="Secciones">
+          <a href="#voz" aria-current="true"><svg class="ico" aria-hidden="true"><use href="#i-voz" /></svg><span>Voz</span></a>
+        </nav>
+        <p class="marca"><b>ollin</b>mind</p>
+      </aside>
 
-    <main class="layout">
-      <section class="panel config" aria-labelledby="config-title">
-        <h2 id="config-title">Sesión</h2>
+      <header class="barra">
+        <h1>Banco de voz</h1>
+        <span class="ruta">STT → LLM → TTS</span>
+        <span id="status" class="etiqueta" role="status" data-state="disconnected">Desconectada</span>
+        <button id="theme" class="redondo" type="button"><svg class="ico" aria-hidden="true"><use href="#i-claro" /></svg></button>
+      </header>
 
-        <label class="field">
-          <span>Idioma</span>
-          <select id="language"></select>
-        </label>
+      <div class="sesion">
+        <div id="banner" class="banner" role="alert" hidden></div>
+        <section class="tarjeta" aria-labelledby="t-sesion">
+          <div class="cabecera">
+            <h2 id="t-sesion">Sesión</h2>
+            <button id="toggle" class="primario" type="button" disabled>Iniciar conversación</button>
+          </div>
+          <!-- <button><selectedcontent> es el botón personalizable de <select>; los navegadores que no lo admiten lo ignoran. -->
+          <div class="campos">
+            <label><span>Idioma</span><select id="language" disabled><button type="button"><selectedcontent></selectedcontent></button></select></label>
+            <label><span>STT</span><select id="stt" aria-describedby="stt-info" disabled><button type="button"><selectedcontent></selectedcontent></button></select><small id="stt-info"></small></label>
+            <label><span>LLM</span><select id="llm" aria-describedby="llm-info" disabled><button type="button"><selectedcontent></selectedcontent></button></select><small id="llm-info"></small></label>
+            <label><span>TTS</span><select id="tts" aria-describedby="tts-info" disabled><button type="button"><selectedcontent></selectedcontent></button></select><small id="tts-info"></small></label>
+          </div>
+          <p class="nota">El idioma y los modelos se aplican al iniciar una sesión nueva.</p>
+        </section>
+      </div>
 
-        <label class="field">
-          <span>STT</span>
-          <select id="stt"></select>
-          <small id="stt-info" class="info"></small>
-        </label>
-
-        <label class="field">
-          <span>LLM</span>
-          <select id="llm"></select>
-          <small id="llm-info" class="info"></small>
-        </label>
-
-        <label class="field">
-          <span>TTS</span>
-          <select id="tts"></select>
-          <small id="tts-info" class="info"></small>
-        </label>
-
-        <button id="toggle" class="primary" type="button" disabled>Iniciar conversación</button>
-        <p id="active" class="active" hidden></p>
-        <p class="hint">El idioma y los modelos se aplican al iniciar una sesión nueva.</p>
+      <section id="voz" class="tarjeta voz" aria-label="Voz">
+        <canvas id="mobius" aria-hidden="true"></canvas>
+        <p class="aviso"><i></i><span id="notice" role="status">Sin sesión</span></p>
+        <button id="mic" type="button" aria-pressed="false" disabled><svg class="ico" aria-hidden="true"><use href="#i-mic" /></svg></button>
       </section>
 
-      <section class="panel chat" aria-labelledby="chat-title">
-        <h2 id="chat-title">Conversación</h2>
-        <ol id="transcript" class="transcript" aria-live="polite">
-          <li class="empty">Inicia una sesión y habla cuando el estado diga «Lista».</li>
-        </ol>
+      <section class="medianas" aria-labelledby="summary-title">
+        <h2 id="summary-title">Mediana de la sesión (0)</h2>
+        <div id="summary-cards" class="cifras">
+          <div class="tarjeta"><span>Fin de turno</span><b>–</b></div>
+          <div class="tarjeta"><span>STT</span><b>–</b></div>
+          <div class="tarjeta"><span>LLM 1er token</span><b>–</b></div>
+          <div class="tarjeta"><span>TTS 1er audio</span><b>–</b></div>
+          <div class="total"><span>Total</span><b>–</b><small>meta ≤ 800 ms</small></div>
+        </div>
       </section>
 
-      <section class="panel metrics" aria-labelledby="metrics-title">
-        <h2 id="metrics-title">Latencia por turno <span class="muted">meta ≤ 800 ms</span></h2>
-        <div class="table-wrap">
+      <section class="tarjeta turnos" aria-labelledby="t-turnos">
+        <h2 id="t-turnos">Latencia por turno</h2>
+        <div class="desliza" tabindex="0" role="group" aria-labelledby="t-turnos">
           <table>
             <thead>
-              <tr>
-                <th>#</th>
-                <th>Fin de turno</th>
-                <th>STT</th>
-                <th>LLM 1er token</th>
-                <th>TTS 1er audio</th>
-                <th>Total</th>
-              </tr>
+              <tr><th>#</th><th>Fin de turno</th><th>STT</th><th>LLM 1er token</th><th>TTS 1er audio</th><th>Total</th></tr>
             </thead>
             <tbody id="turns"></tbody>
             <tfoot>
-              <tr id="summary">
-                <th>Mediana</th>
-                <td>–</td><td>–</td><td>–</td><td>–</td><td>–</td>
-              </tr>
+              <tr id="summary"><th scope="row">Mediana (0)</th><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td></tr>
             </tfoot>
           </table>
         </div>
-        <p class="hint">«STT» y «Fin de turno» se miden en paralelo desde que dejas de hablar; no se suman.</p>
+        <p class="nota">«STT» y «Fin de turno» se miden en paralelo desde que dejas de hablar; no se suman.</p>
       </section>
-    </main>
+
+      <aside class="chat" aria-labelledby="t-chat">
+        <h2 id="t-chat">Conversación</h2>
+        <ol id="transcript" aria-live="polite" tabindex="0" aria-labelledby="t-chat">
+          <li class="vacio">Inicia una sesión y habla cuando el estado diga «Lista».</li>
+        </ol>
+        <p id="active" hidden></p>
+      </aside>
+    </div>
 
     <audio id="bot-audio" autoplay></audio>
     <script type="module" src="/src/main.ts"></script>

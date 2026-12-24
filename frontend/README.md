@@ -1,6 +1,6 @@
 # Interfaz web: stt-llm-tts-fast
 
-Consola de pruebas en el navegador (Vite + TypeScript, sin framework). Elige idioma y modelos, abre una sesión de voz por WebRTC con el backend y muestra la conversación y la latencia de cada turno.
+Consola de pruebas en el navegador (Vite + TypeScript, sin framework). Elige idioma y modelos, abre una sesión de voz por WebRTC con el backend y muestra la conversación, una banda que se mueve con la voz del agente y la latencia de cada turno.
 
 > Para levantar backend e interfaz juntos usa `./start-dev.sh` en la raíz del repositorio. Esta guía es para la interfaz por separado.
 
@@ -37,11 +37,35 @@ API_PORT=8010 WEB_PORT=5180 npm run dev
 2. Pulsa **Iniciar conversación** y permite el micrófono. La primera vez tarda unos segundos mientras el backend carga y calienta los modelos.
 3. Habla cuando el estado diga **Lista**. Idioma y modelos quedan bloqueados durante la sesión; para cambiarlos, pulsa **Terminar** y empieza otra.
 
-La tabla de latencia marca en verde los turnos ≤ 800 ms, en rojo los que pasan de 800 ms y en gris los incompletos (por ejemplo, si interrumpiste antes de oír la respuesta). La última fila es la mediana de los turnos completos. Las medidas están definidas en el README del backend.
+4. El botón redondo del micrófono lo silencia y lo reactiva. Solo funciona con la sesión lista y cada sesión empieza con el micrófono activo. Si lo silencias a mitad de una frase, el agente responde a lo que ya habías dicho.
+
+### Latencia
+
+Las tarjetas muestran la mediana de los turnos completos de la sesión. La tabla detalla cada turno y su última fila repite la mediana. Junto al total hay una etiqueta:
+
+| Etiqueta | Significado |
+|---|---|
+| **En meta** (lima) | Total de 800 ms o menos |
+| **Sobre meta** (violeta) | Total de más de 800 ms |
+| **Incompleto** (solo borde) | Sin total, por ejemplo si interrumpiste antes de oír la respuesta. No cuenta para la mediana |
+
+Las medidas están definidas en el README del backend.
+
+### La banda
+
+Sigue solo la voz del agente: el volumen le da fuerza y el tono cambia su forma (cinta lisa con los graves, costillas con los medios y púas con los agudos). Atenuada significa que no hay sesión lista. El texto de arriba dice qué pasa: «Escuchando», «Agente hablando», «Micrófono silenciado»…
+
+Necesita WebGL2; sin él, el resto de la página funciona igual. Si el sistema pide reducir el movimiento, se dibuja quieta.
+
+### Modo claro y oscuro
+
+La página sigue la preferencia del sistema hasta que pulses el botón de la cabecera. Desde entonces recuerda tu elección en ese navegador.
+
+El menú desplegable con el estilo de la marca aparece en los navegadores que admiten `appearance: base-select` (Chrome, por ejemplo). En los demás se ve el del sistema, con las mismas opciones.
 
 ## Sin internet
 
-La interfaz no descarga nada de fuera: el transporte usa `WavMediaManager`, y el micrófono se toma con `getUserMedia` del navegador. El media manager por defecto del cliente de Pipecat (`DailyMediaManager`) baja código de los servidores de Daily al conectar, por eso no se usa.
+La interfaz no descarga nada de fuera: el transporte usa `WavMediaManager`, y el micrófono se toma con `getUserMedia` del navegador. El media manager por defecto del cliente de Pipecat (`DailyMediaManager`) baja código de los servidores de Daily al conectar, por eso no se usa. La tipografía y los iconos también se sirven desde aquí.
 
 ## Pruebas
 
@@ -53,4 +77,24 @@ npm test
 npm run typecheck
 ```
 
-Las pruebas cubren la lógica sin DOM de [`src/catalog.ts`](src/catalog.ts): filtrado por idioma, selección por defecto, mediana y meta de 800 ms.
+Las pruebas cubren la lógica sin DOM: catálogo, mediana y meta de 800 ms ([`src/catalog.ts`](src/catalog.ts)), textos de estado y etiquetas ([`src/view.ts`](src/view.ts)), elección del modo ([`src/theme.ts`](src/theme.ts)) y análisis de la voz ([`src/voice-level.ts`](src/voice-level.ts)).
+
+## Coste de la banda
+
+La banda usa la GPU, que comparte con los modelos. Medido el 24-12-2026 en Chrome sin ventana, en una misma sesión y alternando turnos con la banda activa y parada (Whisper small, Qwen3 1.7B y Piper en español, seis turnos de cada tipo, misma frase sintetizada):
+
+| Banda | Mediana del total |
+|---|---|
+| Activa | 1258 ms |
+| Parada | 1251 ms |
+
+La diferencia es de un 0,6 %. La banda va a 60 fps a 1440×900 (densidad 2) y a 3440×1440 (densidad 1), sin sesión abierta.
+
+## Diseño y licencias
+
+El diseño viene de la maqueta v4 de [`../design/stitch/`](../design/stitch/). La banda ([`src/mobius.ts`](src/mobius.ts)) usa sus mismos shaders.
+
+| Recurso | Licencia |
+|---|---|
+| IBM Plex Mono (`@fontsource/ibm-plex-mono`) | OFL-1.1 |
+| Material Symbols Outlined (seis iconos SVG en `index.html`) | Apache-2.0 |
