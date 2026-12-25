@@ -17,12 +17,13 @@ API en FastAPI + pipeline de voz con Pipecat (VAD → fin de turno → STT → L
 - Voces de Piper en `models/piper/` (archivos `.onnx` y `.onnx.json`), desde [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices):
   - `es_MX-claude-high` (`es/es_MX/claude/high/`)
   - `en_US-amy-medium` (`en/en_US/amy/medium/`)
-- Modelos de STT y TTS descargados (Whisper, Qwen3-ASR y Parakeet van a la caché de Hugging Face; Kokoro a `models/kokoro/` y Supertonic a `models/supertonic/`). Todo junto son unos 11 GB:
+- Modelos de STT y TTS descargados (Whisper, Qwen3-ASR, Parakeet, Cohere Transcribe y Orukeet van a la caché de Hugging Face; Kokoro a `models/kokoro/`, Supertonic a `models/supertonic/` y Ribbon 1 a `models/ribbon/`). Todo junto son unos 14 GB:
   ```bash
   uv run python -m scripts.download_models
   ```
-  Para bajar solo algunos: `--only whisper-small kokoro` (nombres: `whisper-small`, `whisper-turbo`, `qwen3-asr-0.6b`, `qwen3-asr-1.7b`, `parakeet-v3`, `kokoro`, `supertonic`). Una opción sin descargar aparece en la interfaz como no disponible, con este comando como motivo.
-- Para los STT Qwen3-ASR y Parakeet: un Mac con Apple Silicon (corren con MLX en la GPU). En otra máquina aparecen como no disponibles y el resto del catálogo funciona igual.
+  Para bajar solo algunos: `--only whisper-small kokoro` (nombres: `whisper-small`, `whisper-turbo`, `qwen3-asr-0.6b`, `qwen3-asr-1.7b`, `parakeet-v3`, `cohere-nano`, `orukeet`, `ribbon-1`, `kokoro`, `supertonic`). Una opción sin descargar aparece en la interfaz como no disponible, con este comando como motivo.
+- Cohere Transcribe y Orukeet son conversiones a MLX hechas por terceros: el script baja una revisión fijada (`HF_REVISIONS` en `app/registry.py`) y solo esa cuenta como descargada. El archivo de Ribbon 1 se extrae solo si su SHA-256 es el publicado.
+- Para los STT Qwen3-ASR, Parakeet, Cohere Transcribe y Orukeet: un Mac con Apple Silicon (corren con MLX en la GPU). En otra máquina aparecen como no disponibles y el resto del catálogo funciona igual.
 
 ### Modelos del catálogo
 
@@ -33,11 +34,16 @@ API en FastAPI + pipeline de voz con Pipecat (VAD → fin de turno → STT → L
 | `qwen3-asr-0.6b` | STT | Qwen3-ASR con `mlx-qwen3-asr` | es, en (idioma forzado) | Apple Silicon |
 | `qwen3-asr-1.7b` | STT | Qwen3-ASR con `mlx-qwen3-asr` | es, en (idioma forzado) | Apple Silicon |
 | `parakeet-v3` | STT | Parakeet TDT 0.6B v3 con `parakeet-mlx` | es, en (detecta el idioma solo) | Apple Silicon |
+| `cohere-nano` | STT | Cohere Transcribe 2 Nano con `mlx-audio` | es, en (idioma forzado) | Apple Silicon |
+| `orukeet` | STT | Orukeet 0.6B (derivado de Parakeet v3) con `parakeet-mlx` | es, en (detecta el idioma solo) | Apple Silicon |
+| `ribbon-1` | STT | Ribbon 1 con `sherpa-onnx`, int8, CPU | es, en (detecta el idioma solo) | — |
 | `qwen3-1.7b` | LLM | Ollama; no admite tareas | es, en | Ollama |
 | `qwen3-4b` (por defecto) | LLM | Ollama, `qwen3:4b-instruct`; admite tareas | es, en | Ollama |
 | `piper-es` / `piper-en` (por defecto) | TTS | Piper, CPU | uno cada una | — |
 | `kokoro` | TTS | Kokoro 82M con `kokoro-onnx`, CPU (voces `ef_dora` / `af_heart`) | es, en | — |
 | `supertonic` | TTS | Supertonic 3, ONNX en CPU (voces `F1` / `F2`) | es, en | — |
+
+**STT que detectan el idioma solos:** Parakeet, Orukeet y Ribbon 1 no permiten fijar el idioma de la sesión y suelen tomar por inglés una respuesta muy corta en español (un «Sí» suelto sale como «See» o «So you»). El catálogo lo indica en el nombre.
 
 Las licencias y sus condiciones están en [Licencias a tener en cuenta](#licencias-a-tener-en-cuenta).
 
@@ -193,6 +199,41 @@ Cinco turnos por idioma, cada opción nueva con el resto por defecto (qwen3-1.7b
 - **Fuga de memoria corregida:** MLX no devuelve la memoria de un modelo descartado, la guarda en su caché (≈8 GB tras usar 1.7B). Tras varias sesiones la máquina entraba en swap y Parakeet pasaba de 0,3 s a 2,6 s por turno. Ahora la caché se vacía tras cargar un modelo y al cerrar cada sesión (`release_mlx_memory` en `app/stt_mlx.py`); al cerrar, el backend vuelve de 6,5 GB a ~0,2 GB.
 - **Chrome (6.2):** sesión real con micrófono usando qwen3-asr-0.6b · qwen3-4b · supertonic en español (más de 30 turnos completos).
 
+### Cohere, Orukeet y Ribbon 1 (cambio `add-cohere-orukeet-ribbon-stt`, cliente e2e, 2026-12-24)
+
+Cinco turnos por idioma con qwen3-4b y Piper. Medianas en ms.
+
+| STT | Idioma | turno | `stt_ms` | `llm_ttft_ms` | `tts_ttfb_ms` | `total_ms` |
+|---|---|---|---|---|---|---|
+| whisper-small (referencia) | es | 891 | 891 | 144 | 314 | **1361** |
+| whisper-small (referencia) | en | 878 | 877 | 141 | 311 | **1321** |
+| cohere-nano | es | 337 | 336 | 150 | 296 | **781** |
+| cohere-nano | en | 337 | 336 | 142 | 285 | **776** |
+| orukeet | es | 331 | 330 | 145 | 312 | **1251** |
+| orukeet | en | 330 | 329 | 140 | 285 | **898** |
+| ribbon-1 | es | 322 | 313 | 144 | 310 | **897** |
+| ribbon-1 | en | 339 | 338 | 148 | 460 | **947** |
+
+- **Transcripción:** los tres bajan de ~0,9 s a ~0,33 s, sin diferencia clara entre ellos. El total varía más por el TTS y el fin de turno que por el STT: con cinco turnos, las diferencias de `total_ms` entre los tres no son concluyentes.
+- **Cohere en español** se midió dos veces. La primera (total 1075 ms) coincidió con una descarga en curso, y la tabla recoge la segunda.
+- **Un «Sí» suelto en una sesión** (dos por modelo): Cohere y Whisper lo transcriben bien las dos veces. Orukeet escribe «Save» las dos y Ribbon 1, «C'est.» y «Sieve». «Sí, por favor» sale bien con los cuatro.
+- **Interrupciones:** con los tres el agente se calla y responde a la frase nueva.
+- **Memoria del backend con qwen3-4b** (más 3,2 GB de Ollama): Orukeet ~3 GB (pico de 3,4 GB al cambiar de modelo), Ribbon 1 ~2,4 GB. Al cerrar la sesión baja a ~0,8 GB con Orukeet y a ~1,5 GB con Ribbon 1; repetir sesiones no la hace crecer.
+- **Frases partidas:** una pausa corta dentro de la frase puede dar dos transcripciones («¿Cuáles?» · «La capital de Francia.»). El agente responde a la frase completa.
+- **Cohere con audio muy corto:** con menos de ~0,5 s de silencio o ruido inventa texto («¿Qué pasa?», «Thank you.»). No se vio en las sesiones de prueba.
+- **Interfaz:** sesión completa con cada uno en el navegador integrado, con el micrófono simulado. Falta probarlos con una voz real.
+
+Precisión medida aparte, sin LLM en marcha: 28 frases con tres voces sintéticas, limpias y con ruido (168 audios por modelo; Whisper, 84). Error de palabras:
+
+| STT | es | es con ruido | en |
+|---|---|---|---|
+| cohere-nano | 1,3 % | 2,0 % | 0,6 % |
+| ribbon-1 | 2,3 % | 2,7 % | 1,6 % |
+| orukeet | 3,0 % | 2,7 % | 0,9 % |
+| parakeet-v3 | 3,0 % | 2,7 % | 1,2 % |
+| qwen3-asr-0.6b | 3,3 % | 4,3 % | 2,5 % |
+| whisper-small | 5,0 % | 7,0 % | 1,4 % |
+
 ## Problemas conocidos
 
 - **Whisper inventa frases cortas:** en algunas sesiones de prueba aparecieron turnos de usuario que el cliente no envió («Wait one more thing», «¡Espera! Otra cosa»), tras una interrupción. Es una alucinación conocida de Whisper con audio casi en silencio; no se vio con Qwen3-ASR ni Parakeet.
@@ -219,6 +260,16 @@ Modelos y paquetes añadidos en `add-more-speech-models` (revisado en las fichas
 | `kokoro-onnx` 0.6.1 (código) | MIT | Usa `phonemizer` (**GPL-3.0+**) y espeak-ng (**GPL-3.0**) para fonemizar, en el mismo proceso, como Piper |
 | Supertonic 3 (pesos) | OpenRAIL-M | Restricciones de uso: no suplantar a personas sin consentimiento, avisar de que el audio es sintético, entre otras |
 | `supertonic` 1.3.1 (código) | MIT | Hay reportes de que Supertone cierra; los pesos se guardan en `models/supertonic/` |
+
+Añadidos en `add-cohere-orukeet-ribbon-stt`:
+
+| Componente | Licencia | Condiciones |
+|---|---|---|
+| Cohere Transcribe 2 Nano (pesos) | Apache-2.0 | — |
+| `mlx-audio` 0.6.13 (código) | MIT | — |
+| Orukeet 0.6B (pesos) | CC-BY-SA-4.0 | Atribuir a Oruk AI y a NVIDIA (Parakeet, CC-BY-4.0) y publicar con la misma licencia los pesos derivados |
+| Ribbon 1 (pesos) | **AGPL-3.0** o licencia comercial | Si se ofrece por red un servicio con él, puede obligar a publicar el código. Para evitarlo, no descargarlo o pedir la licencia comercial |
+| `sherpa-onnx` 2.0.4 (código) | Apache-2.0 | — |
 
 ## Pipecat: versión y nombres confirmados
 

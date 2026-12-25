@@ -49,7 +49,14 @@ def test_get_models_reports_unavailable_reason(client, monkeypatch):
 
 
 NEW_OPTIONS = {
-    "stt": ["qwen3-asr-0.6b", "qwen3-asr-1.7b", "parakeet-v3"],
+    "stt": [
+        "qwen3-asr-0.6b",
+        "qwen3-asr-1.7b",
+        "parakeet-v3",
+        "cohere-nano",
+        "orukeet",
+        "ribbon-1",
+    ],
     "tts": ["kokoro", "supertonic"],
 }
 
@@ -66,8 +73,17 @@ def test_get_models_lists_new_speech_models(client):
     licenses = {o["id"]: o["license"] for o in data["stt"] + data["tts"]}
     assert "OpenRAIL-M" in licenses["supertonic"] and "restricciones" in licenses["supertonic"]
     assert "CC-BY-4.0" in licenses["parakeet-v3"] and "atribución" in licenses["parakeet-v3"]
+    assert "CC-BY-SA-4.0" in licenses["orukeet"] and "atribución" in licenses["orukeet"]
+    assert "compartir igual" in licenses["orukeet"]
+    assert "AGPL-3.0" in licenses["ribbon-1"] and "publicar el código" in licenses["ribbon-1"]
     assert data["defaults"]["es"] == {"stt": "whisper-small", "llm": "qwen3-4b", "tts": "piper-es"}
     assert data["defaults"]["en"] == {"stt": "whisper-small", "llm": "qwen3-4b", "tts": "piper-en"}
+
+
+def test_stt_names_say_which_detect_the_language(client):
+    names = {o["id"]: o["name"] for o in client.get("/models").json()["stt"]}
+    detects = {i for i, name in names.items() if "detecta idioma" in name}
+    assert detects == {"parakeet-v3", "orukeet", "ribbon-1"}
 
 
 def test_get_models_says_which_llm_supports_tasks(client):

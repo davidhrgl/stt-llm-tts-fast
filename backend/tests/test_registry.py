@@ -184,3 +184,51 @@ def test_complete_weights_detects_partial_download(tmp_path):
     assert not registry.has_complete_weights(sharded)
     (sharded / "model-2.safetensors").write_bytes(b"")
     assert registry.has_complete_weights(sharded)
+
+
+async def test_ribbon_available_without_apple_silicon(monkeypatch, tmp_path):
+    monkeypatch.setattr(registry, "is_apple_silicon", lambda: False)
+    for option_id in ("cohere-nano", "orukeet"):
+        available, reason = await registry.get_option("stt", option_id).check()
+        assert not available and "Apple Silicon" in reason
+
+    ribbon = registry.get_option("stt", "ribbon-1")
+    monkeypatch.setattr(registry, "missing_package", lambda module: None)
+    monkeypatch.setattr(registry.Path, "exists", lambda self: True)
+    assert await ribbon.check() == (True, None)
+
+
+async def test_ribbon_unavailable_without_files(monkeypatch):
+    monkeypatch.setattr(registry, "missing_package", lambda module: None)
+    monkeypatch.setattr(registry.Path, "exists", lambda self: False)
+    available, reason = await registry.get_option("stt", "ribbon-1").check()
+    assert not available and "Ribbon 1" in reason and "download_models" in reason
+
+
+def test_ribbon_folder_depends_on_pinned_revision():
+    assert registry.HF_REVISIONS[registry.RIBBON_REPO].startswith(registry.RIBBON_DIR.name)
+
+
+def fake_hf_cache(root, repo, revision):
+    snapshot = root / f"models--{repo.replace('/', '--')}" / "snapshots" / revision
+    snapshot.mkdir(parents=True)
+    for name in ("config.json", "model.safetensors"):
+        (snapshot / name).write_bytes(b"{}")
+    refs = snapshot.parent.parent / "refs"
+    refs.mkdir(exist_ok=True)
+    (refs / "main").write_text(revision)
+    return snapshot
+
+
+@pytest.mark.parametrize("repo", [registry.COHERE_REPO, registry.ORUKEET_REPO])
+@pytest.mark.parametrize("filename", [None, "model.safetensors"])
+def test_only_the_pinned_revision_counts(monkeypatch, tmp_path, repo, filename):
+    from huggingface_hub import constants
+
+    monkeypatch.setattr(constants, "HF_HUB_CACHE", str(tmp_path))
+    fake_hf_cache(tmp_path, repo, "0" * 40)
+    assert registry.hf_local_path(repo, filename) is None
+    snapshot = fake_hf_cache(tmp_path, repo, registry.HF_REVISIONS[repo])
+    assert registry.hf_local_path(repo, filename) == str(
+        snapshot / filename if filename else snapshot
+    )

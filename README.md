@@ -15,7 +15,7 @@ Requisitos (macOS):
 - [uv](https://docs.astral.sh/uv/), Node.js 20+ con npm y [Ollama](https://ollama.com).
 - Modelos de Ollama: `qwen3:4b-instruct` (por defecto; el único que admite tareas en segundo plano) y, si quieres comparar, `qwen3:1.7b`.
 - Las voces de Piper `es_MX-claude-high` y `en_US-amy-medium` en `backend/models/piper/` (si faltan, el script dice cómo descargarlas).
-- Los modelos de voz descargados una vez: `cd backend && uv run python -m scripts.download_models` (todos, ~11 GB; con `--only` se eligen). Qwen3-ASR y Parakeet necesitan un Mac con Apple Silicon. Detalles y licencias en el [README del backend](backend/README.md).
+- Los modelos de voz descargados una vez: `cd backend && uv run python -m scripts.download_models` (todos, ~14 GB; con `--only` se eligen). Qwen3-ASR, Parakeet, Cohere Transcribe y Orukeet necesitan un Mac con Apple Silicon. Ribbon 1 corre en CPU, pero su licencia es AGPL-3.0: revísala antes de ofrecer un servicio con él. Detalles y licencias en el [README del backend](backend/README.md).
 
 Con todo eso:
 

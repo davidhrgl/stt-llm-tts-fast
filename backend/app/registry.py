@@ -27,6 +27,18 @@ SUPERTONIC_DIR = BACKEND_DIR / "models" / "supertonic"
 SUPERTONIC_MODEL = "supertonic-3"
 QWEN3_ASR_REPOS = {"0.6b": "Qwen/Qwen3-ASR-0.6B", "1.7b": "Qwen/Qwen3-ASR-1.7B"}
 PARAKEET_REPO = "mlx-community/parakeet-tdt-0.6b-v3"
+ORUKEET_REPO = "itsreidar/orukeet-mlx"
+COHERE_REPO = "mlx-community/cohere-transcribe-2.0-nano-bf16"
+RIBBON_REPO = "OpenWhispr/ribbon-1"
+# Revisiones fijadas: Orukeet y Cohere son conversiones de terceros que podrían cambiar.
+HF_REVISIONS = {
+    ORUKEET_REPO: "17894066e1d148997bfc93a4d41c605ca1b0475d",
+    COHERE_REPO: "c1deba980735741aa1bbfc82dd915a97aeb04154",
+    RIBBON_REPO: "54e728bc1eaa755c71c825240fd751088f534d08",
+}
+# La carpeta lleva la revisión: si cambia la fijada, la anterior no cuenta como descargada.
+RIBBON_DIR = BACKEND_DIR / "models" / "ribbon" / HF_REVISIONS[RIBBON_REPO][:12]
+RIBBON_FILES = ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")
 DOWNLOAD_HINT = "ejecuta `uv run python -m scripts.download_models`"
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 
@@ -158,13 +170,19 @@ def missing_package(module: str) -> str | None:
 
 
 def hf_local_path(repo: str, filename: str | None = None) -> str | None:
-    """Ruta en la caché local de Hugging Face, sin usar la red; None si falta."""
+    """Ruta en la caché local de Hugging Face, sin usar la red; None si falta.
+
+    Si el repositorio tiene una revisión fijada, solo vale esa.
+    """
     from huggingface_hub import hf_hub_download, snapshot_download
 
+    revision = HF_REVISIONS.get(repo)
     try:
         if filename:
-            return hf_hub_download(repo, filename, local_files_only=True)
-        path = snapshot_download(repo, local_files_only=True)
+            return hf_hub_download(
+                repo, filename, revision=revision, local_files_only=True
+            )
+        path = snapshot_download(repo, revision=revision, local_files_only=True)
     except Exception:  # noqa: BLE001 - huggingface_hub lanza varios tipos
         return None
     return path if has_complete_weights(Path(path)) else None
@@ -266,11 +284,28 @@ def qwen3_asr_factory(repo: str) -> Callable[[str], Any]:
     return create
 
 
-def parakeet_factory(language: str):
-    from app.stt_mlx import ParakeetSTTService
+def parakeet_factory(repo: str) -> Callable[[str], Any]:
+    """Parakeet y los modelos con su misma arquitectura (Orukeet)."""
 
-    model_dir = Path(hf_local_path(PARAKEET_REPO, "config.json")).parent
-    return ParakeetSTTService(model_path=str(model_dir), language=language)
+    def create(language: str):
+        from app.stt_mlx import ParakeetSTTService
+
+        model_dir = Path(hf_local_path(repo, "config.json")).parent
+        return ParakeetSTTService(model_path=str(model_dir), language=language)
+
+    return create
+
+
+def cohere_factory(language: str):
+    from app.stt_mlx import CohereSTTService
+
+    return CohereSTTService(model_path=hf_local_path(COHERE_REPO), language=language)
+
+
+def ribbon_factory(language: str):
+    from app.stt_sherpa import RibbonSTTService
+
+    return RibbonSTTService(model_path=str(RIBBON_DIR), language=language)
 
 
 KOKORO_VOICES = {"es": "ef_dora", "en": "af_heart"}
@@ -299,8 +334,8 @@ def supertonic_factory(language: str):
 # ---------------------------------------------------------------- calentamiento
 
 
-async def mlx_stt_warm_up(service: Any, language: str) -> None:
-    # La primera inferencia compila los kernels de MLX (~2 s); después tarda ~0,3 s.
+async def segmented_stt_warm_up(service: Any, language: str) -> None:
+    # Con MLX, la primera inferencia compila los kernels (~2 s); después tarda ~0,3 s.
     import numpy as np
 
     silence = np.zeros(int(16000 * WARMUP_SILENCE_SECS), dtype=np.float32)
@@ -450,7 +485,7 @@ OPTIONS += [
         default_for=(),
         check=mlx_check("mlx_qwen3_asr", QWEN3_ASR_REPOS["0.6b"]),
         create=qwen3_asr_factory(QWEN3_ASR_REPOS["0.6b"]),
-        warm_up=mlx_stt_warm_up,
+        warm_up=segmented_stt_warm_up,
     ),
     ModelOption(
         id="qwen3-asr-1.7b",
@@ -461,18 +496,18 @@ OPTIONS += [
         default_for=(),
         check=mlx_check("mlx_qwen3_asr", QWEN3_ASR_REPOS["1.7b"]),
         create=qwen3_asr_factory(QWEN3_ASR_REPOS["1.7b"]),
-        warm_up=mlx_stt_warm_up,
+        warm_up=segmented_stt_warm_up,
     ),
     ModelOption(
         id="parakeet-v3",
         category="stt",
-        name="Parakeet TDT 0.6B v3 (MLX)",
+        name="Parakeet v3 (detecta idioma)",
         license="CC-BY-4.0 (requiere atribución a NVIDIA)",
         languages=("es", "en"),
         default_for=(),
         check=mlx_check("parakeet_mlx", PARAKEET_REPO, "model.safetensors"),
-        create=parakeet_factory,
-        warm_up=mlx_stt_warm_up,
+        create=parakeet_factory(PARAKEET_REPO),
+        warm_up=segmented_stt_warm_up,
     ),
     ModelOption(
         id="kokoro",
@@ -497,6 +532,44 @@ OPTIONS += [
         ),
         create=supertonic_factory,
         warm_up=supertonic_warm_up,
+    ),
+]
+
+# Opciones añadidas en `add-cohere-orukeet-ribbon-stt`. Ribbon 1 corre en CPU.
+# «detecta idioma» va en el nombre, que es corto para que no se corte a 390 px.
+OPTIONS += [
+    ModelOption(
+        id="cohere-nano",
+        category="stt",
+        name="Cohere Transcribe 2 Nano",
+        license="Apache-2.0",
+        languages=("es", "en"),
+        default_for=(),
+        check=mlx_check("mlx_audio", COHERE_REPO),
+        create=cohere_factory,
+        warm_up=segmented_stt_warm_up,
+    ),
+    ModelOption(
+        id="orukeet",
+        category="stt",
+        name="Orukeet (detecta idioma)",
+        license="CC-BY-SA-4.0 (requiere atribución y compartir igual)",
+        languages=("es", "en"),
+        default_for=(),
+        check=mlx_check("parakeet_mlx", ORUKEET_REPO, "model.safetensors"),
+        create=parakeet_factory(ORUKEET_REPO),
+        warm_up=segmented_stt_warm_up,
+    ),
+    ModelOption(
+        id="ribbon-1",
+        category="stt",
+        name="Ribbon 1 (detecta idioma)",
+        license="AGPL-3.0 (puede obligar a publicar el código)",
+        languages=("es", "en"),
+        default_for=(),
+        check=local_files_check("sherpa_onnx", "Ribbon 1", [RIBBON_DIR / f for f in RIBBON_FILES]),
+        create=ribbon_factory,
+        warm_up=segmented_stt_warm_up,
     ),
 ]
 

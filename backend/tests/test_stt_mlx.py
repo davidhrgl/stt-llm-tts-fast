@@ -1,8 +1,14 @@
+import threading
+from types import SimpleNamespace
+
 import numpy as np
+import pytest
 from pipecat.frames.frames import ErrorFrame, TranscriptionFrame
 from pipecat.transcriptions.language import Language
 
-from app.stt_mlx import MLXSegmentedSTTService, pcm16_to_float
+from app.stt_mlx import CohereSTTService, MLXSegmentedSTTService
+from app.stt_segmented import pcm16_to_float
+from app.stt_sherpa import RibbonSTTService
 
 
 class FakeSTT(MLXSegmentedSTTService):
@@ -69,3 +75,26 @@ def test_release_mlx_memory_runs_without_error():
 
     release_mlx_memory()
     release_mlx_memory(wait=False)
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+def test_cohere_receives_session_language(monkeypatch, language):
+    calls = []
+
+    class FakeModel:
+        def generate(self, audio, *, language):
+            calls.append(language)
+            return SimpleNamespace(text=" hola ")
+
+    monkeypatch.setattr(CohereSTTService, "_load", lambda self: FakeModel())
+    stt = CohereSTTService(model_path="/tmp/modelo", language=language)
+    assert stt.transcribe_sync(np.zeros(1600, dtype=np.float32)) == "hola"
+    assert stt.transcribe_sync(np.zeros(0, dtype=np.float32)) == ""
+    assert calls == [language]
+
+
+def test_ribbon_uses_its_own_thread_and_skips_empty_segments(monkeypatch):
+    monkeypatch.setattr(RibbonSTTService, "_load", lambda self: threading.current_thread().name)
+    stt = RibbonSTTService(model_path="/tmp/modelo", language="es")
+    assert stt._model.startswith("sherpa")
+    assert stt.transcribe_sync(np.zeros(0, dtype=np.float32)) == ""
