@@ -7,12 +7,12 @@ API en FastAPI + pipeline de voz con Pipecat (VAD → fin de turno → STT → L
 ## Requisitos
 
 - [uv](https://docs.astral.sh/uv/) (instala Python 3.12 por su cuenta).
-- [Ollama](https://ollama.com) en marcha (`ollama serve`) con los modelos:
-  ```bash
-  ollama pull qwen3:1.7b
-  ```
+- [Ollama](https://ollama.com) en marcha, atendiendo dos peticiones a la vez (`OLLAMA_NUM_PARALLEL=2 ollama serve`; ver [Tareas en segundo plano](#tareas-en-segundo-plano)), con los modelos:
   ```bash
   ollama pull qwen3:4b-instruct
+  ```
+  ```bash
+  ollama pull qwen3:1.7b
   ```
 - Voces de Piper en `models/piper/` (archivos `.onnx` y `.onnx.json`), desde [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices):
   - `es_MX-claude-high` (`es/es_MX/claude/high/`)
@@ -33,8 +33,8 @@ API en FastAPI + pipeline de voz con Pipecat (VAD → fin de turno → STT → L
 | `qwen3-asr-0.6b` | STT | Qwen3-ASR con `mlx-qwen3-asr` | es, en (idioma forzado) | Apple Silicon |
 | `qwen3-asr-1.7b` | STT | Qwen3-ASR con `mlx-qwen3-asr` | es, en (idioma forzado) | Apple Silicon |
 | `parakeet-v3` | STT | Parakeet TDT 0.6B v3 con `parakeet-mlx` | es, en (detecta el idioma solo) | Apple Silicon |
-| `qwen3-1.7b` (por defecto) | LLM | Ollama | es, en | Ollama |
-| `qwen3-4b` | LLM | Ollama, `qwen3:4b-instruct` | es, en | Ollama |
+| `qwen3-1.7b` | LLM | Ollama; no admite tareas | es, en | Ollama |
+| `qwen3-4b` (por defecto) | LLM | Ollama, `qwen3:4b-instruct`; admite tareas | es, en | Ollama |
 | `piper-es` / `piper-en` (por defecto) | TTS | Piper, CPU | uno cada una | — |
 | `kokoro` | TTS | Kokoro 82M con `kokoro-onnx`, CPU (voces `ef_dora` / `af_heart`) | es, en | — |
 | `supertonic` | TTS | Supertonic 3, ONNX en CPU (voces `F1` / `F2`) | es, en | — |
@@ -60,6 +60,7 @@ uv run uvicorn app.main:app --port 8000
 | `GET` | `/models` | Idiomas, opciones de `stt`/`llm`/`tts` (licencia, idiomas, disponibilidad) y valores por defecto por idioma |
 | `POST` | `/session` | Recibe la oferta WebRTC (`sdp`, `type`) y en `requestData` el idioma y los modelos (`language`, `stt`, `llm`, `tts`, todos opcionales). Cierra la sesión anterior, carga y calienta los modelos y devuelve la respuesta WebRTC con `session_id`. Selección inválida → `422` con `{category, message}` |
 | `PATCH` | `/session` | Candidatas ICE de la sesión (`pc_id`, `candidates`) |
+| `GET` | `/charts/{id}.png` | Gráfico de una tarea. Están en memoria hasta que se inicia otra sesión |
 
 Durante la sesión, cada turno se envía al navegador como mensaje RTVI `server-message` con `type: "turn-metrics"` y se escribe en el log como una línea `turn-metrics {...}`.
 
@@ -76,6 +77,25 @@ Todas parten de **t0**, el fin real de la voz del usuario (cuando la VAD lo conf
 | `total_ms` | t0 | el primer audio sale hacia el navegador |
 
 `stt_ms` y `turn_detection_ms` se solapan (ocurren en paralelo), por eso no se suman.
+
+En un turno que crea una tarea, `delegated` es `true`, `llm_ttft_ms` y `tts_ttfb_ms` van vacíos y el total llega hasta el aviso de inicio. Cuando el agente cuenta un resultado por iniciativa propia no se crea ningún turno.
+
+## Tareas en segundo plano
+
+Con un LLM que admite tareas, el agente tiene una sola herramienta, `start_task`. Al llamarla:
+
+1. El código (no el modelo) dice «Voy a revisarlo: …» y la conversación sigue.
+2. `TaskManager` ([`app/tasks.py`](app/tasks.py)) crea un worker de Pipecat para esa tarea. Puede haber tres a la vez, con 60 s cada una.
+3. El subagente ([`app/subagent.py`](app/subagent.py)) usa el mismo modelo para elegir entre las consultas ficticias de Recursos Humanos ([`app/hr.py`](app/hr.py)) y, si se pide, crear un gráfico con seaborn ([`app/charts.py`](app/charts.py)). Cada consulta espera de 1 a 4 s para simular trabajo.
+4. El resultado pasa a una cola ([`app/notices.py`](app/notices.py)) que lo entrega cuando nadie habla ni hay una respuesta pendiente durante 0,7 s. Se cuentan de uno en uno.
+
+Las cifras no dependen del modelo: si el resumen incluye una que no está en los datos, se sustituye por frases compuestas con ellos, y la explicación del gráfico se calcula de los mismos valores que se dibujan.
+
+Los subagentes se turnan para usar Ollama, así que la voz siempre tiene un hueco si Ollama atiende dos peticiones a la vez.
+
+La interfaz recibe `type: "task"` con la tarea completa en cada cambio (`id`, `title`, `state`, `steps`, `summary`, `error`, `chart`) y `type: "task-notice"` justo antes de contar un resultado.
+
+Para conectar datos reales, cambia el cuerpo de las consultas de `app/hr.py`; para añadir una, regístrala en `TOOLS` y `PARAMS`.
 
 ## Pruebas y comprobaciones
 

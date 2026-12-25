@@ -22,11 +22,14 @@ from pipecat.transports.smallwebrtc.request_handler import (
 from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
 from pipecat.workers.runner import WorkerRunner
 
+from app.charts import ChartStore
 from app.ice import allow_loopback_candidates
 from app.metrics import TurnTimer, make_observer
 from app.pipeline import Services, build_pipeline, create_services, warm_up
 from app.registry import Selection
 from app.stt_mlx import release_mlx_memory
+from app.subagent import ollama_chat
+from app.tasks import TaskManager
 
 allow_loopback_candidates()
 
@@ -38,6 +41,7 @@ class ActiveSession:
     connection: SmallWebRTCConnection
     worker: PipelineWorker
     run_task: asyncio.Task = field(repr=False)
+    tasks: TaskManager | None = field(default=None, repr=False)
 
 
 class SessionManager:
@@ -47,6 +51,7 @@ class SessionManager:
         self._handler = SmallWebRTCRequestHandler()
         self._active: ActiveSession | None = None
         self._lock = asyncio.Lock()
+        self.charts = ChartStore()
 
     @property
     def active(self) -> ActiveSession | None:
@@ -56,6 +61,7 @@ class SessionManager:
         """Cierra la sesión anterior, prepara los modelos y responde a la oferta WebRTC."""
         async with self._lock:
             await self._close_active("reemplazada por una sesión nueva")
+            self.charts.clear()  # los gráficos se pueden ver hasta que empieza otra sesión
 
             services = await asyncio.to_thread(create_services, selection)
             await warm_up(services, selection)
@@ -105,8 +111,6 @@ class SessionManager:
             webrtc_connection=connection,
             params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
         )
-        pipeline = build_pipeline(transport, services, selection.language)
-
         timer = TurnTimer(language=selection.language, models=selection.ids())
         worker: PipelineWorker | None = None
 
@@ -114,10 +118,17 @@ class SessionManager:
             if worker is not None:
                 await worker.rtvi.send_server_message(record)
 
+        tasks: TaskManager | None = None
+        if selection.llm.supports_tasks:
+            # Un solo hueco para todos los subagentes; el otro de Ollama queda para la voz.
+            chat = ollama_chat(services.llm._settings.model, asyncio.Semaphore(1))
+            tasks = TaskManager(selection.language, chat, self.charts, send_record, timer)
+
+        pipeline = build_pipeline(transport, services, selection.language, tasks)
         worker = PipelineWorker(
             pipeline,
             params=PipelineParams(enable_metrics=True),
-            observers=[make_observer(timer, send_record)],
+            observers=[make_observer(timer, send_record), *([tasks.observer()] if tasks else [])],
             idle_timeout_secs=None,
         )
 
@@ -128,12 +139,20 @@ class SessionManager:
         @transport.event_handler("on_client_disconnected")
         async def on_client_disconnected(_transport, _client):
             logger.info("Cliente desconectado de la sesión {}", session_id)
+            if tasks is not None:
+                await tasks.close()
             await worker.cancel(reason="cliente desconectado")
 
         async def run() -> None:
             runner = WorkerRunner(handle_sigint=False)
             await runner.add_workers(worker)
-            await runner.run()
+            if tasks is not None:
+                tasks.attach(worker, runner)
+            try:
+                await runner.run()
+            finally:
+                if tasks is not None:
+                    await tasks.close()
 
         run_task = asyncio.create_task(run(), name=f"session-{session_id}")
 
@@ -144,7 +163,7 @@ class SessionManager:
             release_mlx_memory(wait=False)  # sin bloquear el bucle de eventos
 
         run_task.add_done_callback(on_done)
-        return ActiveSession(session_id, selection, connection, worker, run_task)
+        return ActiveSession(session_id, selection, connection, worker, run_task, tasks)
 
     async def _close_active(self, reason: str) -> None:
         session = self._active
@@ -152,6 +171,8 @@ class SessionManager:
             return
         logger.info("Cerrando sesión {} ({})", session.session_id, reason)
         self._active = None
+        if session.tasks is not None:
+            await session.tasks.close()
         await session.worker.cancel(reason=reason)
         try:
             await asyncio.wait_for(session.run_task, timeout=5)

@@ -72,9 +72,11 @@ class ModelOption:
     check: Callable[[], Awaitable[CheckResult]]
     create: Callable[[str], Any] = field(repr=False)  # idioma -> servicio de Pipecat
     warm_up: WarmUp | None = field(default=None, repr=False)
+    # Solo LLM: delega de forma fiable en subagentes (medido, ver README del backend).
+    supports_tasks: bool = False
 
     def to_dict(self, available: bool, reason: str | None) -> dict[str, Any]:
-        return {
+        data = {
             "id": self.id,
             "name": self.name,
             "license": self.license,
@@ -83,6 +85,9 @@ class ModelOption:
             "available": available,
             "reason": reason,
         }
+        if self.category == "llm":
+            data["supports_tasks"] = self.supports_tasks
+        return data
 
 
 # ---------------------------------------------------------------- comprobaciones
@@ -389,7 +394,7 @@ OPTIONS: list[ModelOption] = [
         name="Qwen3 1.7B (Ollama)",
         license="Apache-2.0",
         languages=("es", "en"),
-        default_for=("es", "en"),
+        default_for=(),
         check=ollama_check("qwen3:1.7b"),
         create=ollama_factory("qwen3:1.7b"),
         warm_up=ollama_warm_up,
@@ -402,10 +407,11 @@ OPTIONS: list[ModelOption] = [
         name="Qwen3 4B Instruct 2507 (Ollama)",
         license="Apache-2.0",
         languages=("es", "en"),
-        default_for=(),
+        default_for=("es", "en"),
         check=ollama_check("qwen3:4b-instruct"),
         create=ollama_factory("qwen3:4b-instruct"),
         warm_up=ollama_warm_up,
+        supports_tasks=True,
     ),
     ModelOption(
         id="piper-es",

@@ -1,6 +1,6 @@
 # Interfaz web: stt-llm-tts-fast
 
-Consola de pruebas en el navegador (Vite + TypeScript, sin framework). Elige idioma y modelos, abre una sesión de voz por WebRTC con el backend y muestra la conversación, una banda que se mueve con la voz del agente y la latencia de cada turno.
+Consola de pruebas en el navegador (Vite + TypeScript, sin framework). Elige idioma y modelos, abre una sesión de voz por WebRTC con el backend y muestra la conversación, las tareas en segundo plano, una banda que se mueve con las dos voces y la latencia de cada turno.
 
 > Para levantar backend e interfaz juntos usa `./start-dev.sh` en la raíz del repositorio. Esta guía es para la interfaz por separado.
 
@@ -20,7 +20,7 @@ npm install
 npm run dev
 ```
 
-Abre <http://localhost:5173>. Vite reenvía `/models` y `/session` al backend, así que no hay problemas de CORS.
+Abre <http://localhost:5173>. Vite reenvía `/models`, `/session` y `/charts` al backend, así que no hay problemas de CORS.
 
 | Variable | Por defecto | Para qué |
 |---|---|---|
@@ -39,6 +39,22 @@ API_PORT=8010 WEB_PORT=5180 npm run dev
 
 4. El botón redondo del micrófono lo silencia y lo reactiva. Solo funciona con la sesión lista y cada sesión empieza con el micrófono activo. Si lo silencias a mitad de una frase, el agente responde a lo que ya habías dicho.
 
+### Tareas
+
+Cuando pides datos de Recursos Humanos, el agente crea una tarea y sigue conversando. El panel **Tareas** muestra una tarjeta por tarea, la más reciente primero, con sus pasos y lo que tardó cada uno:
+
+| Estado | Significado |
+|---|---|
+| **En cola** / **Trabajando** (anillo girando) | El subagente aún no ha terminado |
+| **Lista, espera una pausa** | Terminó; el agente lo contará cuando nadie hable |
+| **Presentada** | El agente ya empezó a contarlo |
+| **Con error** | No se pudo completar; la tarjeta dice por qué |
+| **Detenida** | La sesión terminó antes que la tarea |
+
+Sobre la banda, un contador dice cuántas están en curso. Si la tarea tiene un gráfico, aparece en la conversación cuando el agente empieza a explicarlo; púlsalo para verlo completo. Los gráficos se conservan hasta que inicias otra sesión.
+
+Solo funciona con un LLM que admita tareas (Qwen3 4B). Con otro, el selector y el panel lo indican.
+
 ### Latencia
 
 Las tarjetas muestran la mediana de los turnos completos de la sesión. La tabla detalla cada turno y su última fila repite la mediana. Junto al total hay una etiqueta:
@@ -53,7 +69,7 @@ Las medidas están definidas en el README del backend.
 
 ### La banda
 
-Sigue solo la voz del agente: el volumen le da fuerza y el tono cambia su forma (cinta lisa con los graves, costillas con los medios y púas con los agudos). Atenuada significa que no hay sesión lista. El texto de arriba dice qué pasa: «Escuchando», «Agente hablando», «Micrófono silenciado»…
+Sigue a quien habla: al agente mientras suena y, si calla, a ti. El volumen le da fuerza y el tono cambia su forma (cinta lisa con los graves, costillas con los medios y púas con los agudos). Tu voz solo se mide, no se reproduce. Con el micrófono silenciado no se mueve. Atenuada significa que no hay sesión lista. El texto de arriba dice qué pasa: «Escuchando», «Agente hablando», «Micrófono silenciado»…
 
 Necesita WebGL2; sin él, el resto de la página funciona igual. Si el sistema pide reducir el movimiento, se dibuja quieta.
 
@@ -77,7 +93,7 @@ npm test
 npm run typecheck
 ```
 
-Las pruebas cubren la lógica sin DOM: catálogo, mediana y meta de 800 ms ([`src/catalog.ts`](src/catalog.ts)), textos de estado y etiquetas ([`src/view.ts`](src/view.ts)), elección del modo ([`src/theme.ts`](src/theme.ts)) y análisis de la voz ([`src/voice-level.ts`](src/voice-level.ts)).
+Las pruebas cubren la lógica sin DOM: catálogo, mediana y meta de 800 ms ([`src/catalog.ts`](src/catalog.ts)), textos de estado y etiquetas ([`src/view.ts`](src/view.ts)), elección del modo ([`src/theme.ts`](src/theme.ts)), tareas ([`src/tasks.ts`](src/tasks.ts)) y análisis de la voz ([`src/voice-level.ts`](src/voice-level.ts)).
 
 ## Coste de la banda
 
@@ -97,4 +113,4 @@ El diseño viene de la maqueta v4 de [`../design/stitch/`](../design/stitch/). L
 | Recurso | Licencia |
 |---|---|
 | IBM Plex Mono (`@fontsource/ibm-plex-mono`) | OFL-1.1 |
-| Material Symbols Outlined (seis iconos SVG en `index.html`) | Apache-2.0 |
+| Material Symbols Outlined (siete iconos SVG en `index.html`) | Apache-2.0 |

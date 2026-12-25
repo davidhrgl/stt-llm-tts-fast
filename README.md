@@ -13,7 +13,7 @@ Banco de pruebas local de un agente de voz en cascada: VAD → fin de turno → 
 Requisitos (macOS):
 
 - [uv](https://docs.astral.sh/uv/), Node.js 20+ con npm y [Ollama](https://ollama.com).
-- Modelos de Ollama: `qwen3:1.7b` y, si quieres compararlo, `qwen3:4b-instruct`.
+- Modelos de Ollama: `qwen3:4b-instruct` (por defecto; el único que admite tareas en segundo plano) y, si quieres comparar, `qwen3:1.7b`.
 - Las voces de Piper `es_MX-claude-high` y `en_US-amy-medium` en `backend/models/piper/` (si faltan, el script dice cómo descargarlas).
 - Los modelos de voz descargados una vez: `cd backend && uv run python -m scripts.download_models` (todos, ~11 GB; con `--only` se eligen). Qwen3-ASR y Parakeet necesitan un Mac con Apple Silicon. Detalles y licencias en el [README del backend](backend/README.md).
 
@@ -27,11 +27,19 @@ El script:
 
 1. Comprueba los requisitos y termina con un mensaje claro si falta algo.
 2. Instala dependencias si faltan (`uv sync`, `npm install`).
-3. Arranca Ollama si no responde, y al salir lo detiene solo si lo arrancó él.
+3. Arranca Ollama si no responde, y al salir lo detiene solo si lo arrancó él. Lo arranca con `OLLAMA_NUM_PARALLEL=2`.
 4. Levanta la API (`uvicorn --reload`) y la interfaz (`npm run dev`) con la salida marcada como `[api]` y `[web]`.
 5. Espera a que la API responda y muestra la URL de la interfaz: <http://localhost:5173>.
 
 **Ctrl+C** detiene todo lo que lanzó; no quedan puertos ocupados.
+
+### Si abres Ollama por tu cuenta
+
+Las tareas en segundo plano necesitan que Ollama atienda dos peticiones a la vez: una para la conversación y otra para los subagentes. Sin eso funciona, pero la voz se retrasa mientras hay tareas. El script lo configura cuando arranca Ollama él mismo; si usas la aplicación, ejecuta esto y vuelve a abrirla (hay que repetirlo después de reiniciar el Mac):
+
+```bash
+launchctl setenv OLLAMA_NUM_PARALLEL 2
+```
 
 ### Puertos
 
@@ -46,6 +54,10 @@ API_PORT=8010 WEB_PORT=5180 ./start-dev.sh
 ```
 
 Si un puerto está ocupado, el script lo avisa y no arranca nada.
+
+## Tareas en segundo plano
+
+Pide, por ejemplo, «Analiza el ausentismo por departamento y hazme un gráfico». El agente avisa, crea un subagente y sigue conversando; cuando termina y hay una pausa, cuenta el resultado y muestra el gráfico. Los datos de Recursos Humanos son ficticios. Cómo funciona: [README del backend](backend/README.md#tareas-en-segundo-plano).
 
 ## Licencias
 

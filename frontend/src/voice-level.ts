@@ -1,4 +1,4 @@
-// Convierte el audio del agente en lo que mueve la banda: tono (graves → agudos) y volumen.
+// Convierte el audio de quien habla (agente o usuario) en lo que mueve la banda: tono (graves → agudos) y volumen.
 
 export interface Voice {
   /** 0 = predominan los graves, 0,5 = medios, 1 = agudos. */
@@ -16,7 +16,10 @@ export const ZONES = [
   { from: 250, to: 2000, gain: 0.6 },
   { from: 2000, to: 12000, gain: 4 },
 ];
-const SILENCE_RMS = 0.006;
+export const SILENCE_RMS = 0.006;
+// El micrófono capta también la habitación: hasta que el backend confirma que es voz se
+// pide más volumen, para que la banda no se mueva con el ruido.
+export const ROOM_RMS = 0.03;
 const LOUD_RMS = 0.16;
 const ATTACK_MS = 60;
 const RELEASE_MS = 250;
@@ -24,11 +27,11 @@ const RELEASE_MS = 250;
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 
 /** Mide un instante. `spectrum` en dB y `wave` en [-1, 1], como los da un AnalyserNode. */
-export function measure(spectrum: Float32Array, wave: Float32Array, sampleRate: number): Voice {
+export function measure(spectrum: Float32Array, wave: Float32Array, sampleRate: number, silence = SILENCE_RMS): Voice {
   let sum = 0;
   for (const x of wave) sum += x * x;
   const rms = Math.sqrt(sum / wave.length);
-  if (rms < SILENCE_RMS) return CALM;
+  if (rms < silence) return CALM;
 
   const hz = sampleRate / 2 / spectrum.length;
   const zones = ZONES.map(({ from, to, gain }) => {
@@ -50,13 +53,47 @@ export function follow(from: Voice, to: Voice, ms: number): Voice {
   return { pitch: step(from.pitch, to.pitch), level: step(from.level, to.level) };
 }
 
-/** Escucha una pista sin reproducirla (de eso se encarga el <audio> de la página). */
+export type Speaker = "agent" | "user";
+
+/** A quién sigue la banda: al agente mientras suena; si calla, al usuario. */
+export function pick(agent: Voice, user: Voice, agentSpeaking: boolean): Voice {
+  return agentSpeaking || agent !== CALM ? agent : user;
+}
+
+/** Un analizador por pista. No la reproduce: de eso se encarga el <audio> de la página. */
+class Source {
+  private readonly node: MediaStreamAudioSourceNode;
+  private readonly analyser: AnalyserNode;
+  private readonly spectrum: Float32Array<ArrayBuffer>;
+  private readonly wave: Float32Array<ArrayBuffer>;
+
+  constructor(private readonly context: AudioContext, track: MediaStreamTrack) {
+    this.analyser = context.createAnalyser();
+    this.analyser.fftSize = 2048;
+    this.analyser.smoothingTimeConstant = 0; // ya suaviza follow()
+    this.spectrum = new Float32Array(this.analyser.frequencyBinCount);
+    this.wave = new Float32Array(this.analyser.fftSize);
+    this.node = context.createMediaStreamSource(new MediaStream([track]));
+    this.node.connect(this.analyser);
+  }
+
+  read(silence: number): Voice {
+    this.analyser.getFloatFrequencyData(this.spectrum);
+    this.analyser.getFloatTimeDomainData(this.wave);
+    return measure(this.spectrum, this.wave, this.context.sampleRate, silence);
+  }
+
+  close() {
+    this.node.disconnect();
+  }
+}
+
+/** Escucha las dos voces y da una sola lectura, con un solo suavizado entre ambas. */
 export class VoiceMeter {
+  agentSpeaking = false;
+  userSpeaking = false;
   private context: AudioContext | null = null;
-  private source: MediaStreamAudioSourceNode | null = null;
-  private analyser: AnalyserNode | null = null;
-  private spectrum = new Float32Array(0);
-  private wave = new Float32Array(0);
+  private sources: Partial<Record<Speaker, Source>> = {};
   private voice = CALM;
   private last = 0;
 
@@ -66,34 +103,29 @@ export class VoiceMeter {
     this.context = new AudioContext();
   }
 
-  listen(track: MediaStreamTrack) {
+  listen(speaker: Speaker, track: MediaStreamTrack) {
     if (!this.context) return;
-    this.source?.disconnect();
-    this.analyser = this.context.createAnalyser();
-    this.analyser.fftSize = 2048;
-    this.analyser.smoothingTimeConstant = 0; // ya suaviza follow()
-    this.spectrum = new Float32Array(this.analyser.frequencyBinCount);
-    this.wave = new Float32Array(this.analyser.fftSize);
-    this.source = this.context.createMediaStreamSource(new MediaStream([track]));
-    this.source.connect(this.analyser);
+    this.sources[speaker]?.close();
+    this.sources[speaker] = new Source(this.context, track);
   }
 
   stop() {
-    this.source?.disconnect();
-    this.source = null;
-    this.analyser = null;
+    this.sources.agent?.close();
+    this.sources.user?.close();
+    this.sources = {};
+    this.agentSpeaking = this.userSpeaking = false;
     void this.context?.close();
     this.context = null;
   }
 
-  /** Valor para este fotograma. Sin audio, vuelve poco a poco a la calma. */
+  /** Valor para este fotograma. Sin voz, vuelve poco a poco a la calma. */
   read(now: number): Voice {
-    let target = CALM;
-    if (this.analyser && this.context) {
-      this.analyser.getFloatFrequencyData(this.spectrum);
-      this.analyser.getFloatTimeDomainData(this.wave);
-      target = measure(this.spectrum, this.wave, this.context.sampleRate);
-    }
+    const { agent, user } = this.sources;
+    const target = pick(
+      agent?.read(SILENCE_RMS) ?? CALM,
+      user?.read(this.userSpeaking ? SILENCE_RMS : ROOM_RMS) ?? CALM,
+      this.agentSpeaking,
+    );
     this.voice = follow(this.voice, target, Math.min(100, now - this.last));
     this.last = now;
     return this.voice;

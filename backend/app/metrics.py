@@ -21,6 +21,9 @@ Medidas (ms):
 - llm_ttft_ms       = llm_first  - max(turn_end, transcript)  (el LLM arranca tras ambos)
 - tts_ttfb_ms       = tts_first  - llm_first
 - total_ms          = audio_out  - t0
+
+Un turno que delega en un subagente se marca con `delegated`: su primer audio es el aviso
+de inicio, así que no tiene medidas del LLM ni del TTS.
 """
 
 from __future__ import annotations
@@ -50,6 +53,7 @@ class _Turn:
     llm_first: float | None = None
     tts_first: float | None = None
     audio_out: float | None = None
+    delegated: bool = False
 
 
 @dataclass
@@ -108,6 +112,15 @@ class TurnTimer:
         turn.audio_out = now
         return self._finish(complete=True, keep=True)
 
+    def delegated(self) -> None:
+        """El turno creó una tarea: contesta con un aviso fijo, sin texto del LLM."""
+        if self._turn is not None:
+            self._turn.delegated = True
+
+    def notice(self) -> None:
+        """El agente va a hablar por iniciativa propia: ese audio no es de ningún turno."""
+        self._turn = None
+
     # -- registro ------------------------------------------------------------
 
     def _finish(self, *, complete: bool, keep: bool = False) -> dict[str, Any]:
@@ -119,6 +132,7 @@ class TurnTimer:
             "type": "turn-metrics",
             "turn": self.turn_number,
             "complete": complete,
+            "delegated": turn.delegated,
             "language": self.language,
             "models": dict(self.models),
             "turn_detection_ms": _ms(turn.turn_end, turn.t0),

@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Agente de voz con subagentes en segundo plano",
+    "locale": "es",
+    "output": "arquitectura-subagentes.html",
+    "quality_profile": "showcase",
+    "feedback_links": false
+  },
+  "layout": { "mode": "auto" },
+  "components": [
+    { "id": "web", "type": "frontend", "label": "Interfaz web", "sublabel": "Voz y tarjetas", "detail": "Ya existe: Vite + TypeScript. Falta añadir las tarjetas de progreso; los avisos llegarían por onServerMessage." },
+    { "id": "stt", "type": "backend", "label": "STT", "sublabel": "Voz a texto", "detail": "Ya existe. Incluye VAD y Smart Turn para detectar cuándo termina de hablar el usuario." },
+    { "id": "llm", "type": "backend", "label": "Agente principal", "sublabel": "qwen3:4b-instruct", "detail": "Conversa con el usuario y decide cuándo delegar. qwen3:1.7b no llamó la herramienta en las pruebas." },
+    { "id": "tts", "type": "backend", "label": "TTS", "sublabel": "Texto a voz", "detail": "Ya existe. Dice las respuestas y también el aviso de tarea terminada." },
+    { "id": "tool", "type": "backend", "label": "iniciar_tarea", "sublabel": "Herramienta async", "detail": "Por construir. Con cancel_on_interruption=False la conversación sigue mientras la tarea corre. Tiene un tiempo límite." },
+    { "id": "bus", "type": "messagebus", "label": "Bus de Pipecat", "sublabel": "En memoria", "detail": "AsyncQueueBus, incluido en Pipecat 1.18. Se puede cambiar por RedisBus para sacar los workers a otro proceso." },
+    { "id": "worker", "type": "backend", "label": "Subagentes", "sublabel": "BaseWorker", "detail": "Por construir. Uno o varios workers que hacen el trabajo largo, por ejemplo investigar o preparar un reporte." },
+    { "id": "ext", "type": "external", "label": "Servicios externos", "sublabel": "APIs, correo, CRM", "detail": "Ejemplos. Dependen de la tarea real que se quiera delegar." }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "Backend: FastAPI + Pipecat", "wraps": ["stt", "llm", "tts", "tool", "bus", "worker"] }
+  ],
+  "connections": [
+    { "id": "audio-in", "from": "web", "to": "stt", "label": "Voz (WebRTC)", "variant": "emphasis" },
+    { "id": "text", "from": "stt", "to": "llm", "label": "Texto", "variant": "emphasis" },
+    { "id": "reply", "from": "llm", "to": "tts", "label": "Respuesta", "variant": "emphasis" },
+    { "id": "audio-out", "from": "tts", "to": "web", "label": "Voz (WebRTC)", "variant": "emphasis" },
+    { "id": "delegate", "from": "llm", "to": "tool", "label": "Delega" },
+    { "id": "result", "from": "tool", "to": "llm", "label": "Resultado o error", "detail": "Pipecat agrega el resultado a la conversación y el agente lo anuncia sin que el usuario pregunte. Si vence el tiempo límite, la llamada se cancela y el agente puede avisarlo." },
+    { "id": "progress", "from": "tool", "to": "web", "label": "Progreso", "variant": "dashed", "detail": "Mensaje del servidor por la misma conexión WebRTC." },
+    { "id": "job", "from": "tool", "to": "bus", "label": "Pide tarea", "variant": "dashed" },
+    { "id": "job-back", "from": "bus", "to": "tool", "label": "Avances y fin", "variant": "dashed" },
+    { "id": "take", "from": "bus", "to": "worker", "label": "Entrega tarea", "variant": "dashed" },
+    { "id": "done", "from": "worker", "to": "bus", "label": "Avances y fin", "variant": "dashed" },
+    { "id": "call", "from": "worker", "to": "ext", "label": "Consulta" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Mientras trabaja", "items": ["La conversación sigue: el usuario puede preguntar otra cosa.", "La interfaz muestra el progreso de cada tarea."] },
+    { "dot": "emerald", "title": "Cuando termina", "items": ["El resultado vuelve al agente principal y este lo dice en voz alta.", "Si la tarea falla o vence su tiempo, también se avisa."] },
+    { "dot": "amber", "title": "Límites de esta fase", "items": ["Al cerrar la sesión se cancelan las tareas activas.", "Para que sobrevivan hay que guardarlas en una base de datos."] }
+  ]
+}

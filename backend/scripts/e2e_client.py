@@ -1,7 +1,7 @@
 """Cliente WebRTC de prueba: habla con el backend usando frases sintetizadas.
 
 Sintetiza cada frase con Piper, la envía como micrófono, espera la respuesta y
-muestra los mensajes `turn-metrics` y las transcripciones que llegan por RTVI.
+muestra los mensajes `turn-metrics`, las tareas y las transcripciones que llegan por RTVI.
 
 Uso (con el backend en marcha):
     uv run python -m scripts.e2e_client --language es "¿Cuál es la capital de Francia?" "Gracias."
@@ -15,6 +15,7 @@ En cada frase:
 
 import argparse
 import asyncio
+import builtins
 import fractions
 import json
 import time
@@ -32,6 +33,13 @@ from app.registry import PIPER_DIR
 SAMPLE_RATE = 16000
 FRAME_SAMPLES = 320  # 20 ms
 VOICES = {"es": "es_MX-claude-high", "en": "en_US-amy-medium"}
+
+
+STARTED = time.time()
+
+
+def print(*args):  # noqa: A001 - cada línea con su segundo, para ver qué se solapa
+    builtins.print(f"{time.time() - STARTED:6.1f}", *args, flush=True)
 
 
 def synthesize(text: str, language: str) -> np.ndarray:
@@ -148,6 +156,10 @@ async def main():
         if kind == "server-message" and data.get("type") == "turn-metrics":
             metrics.append(data)
             print("MÉTRICAS", json.dumps(data, ensure_ascii=False))
+        elif kind == "server-message" and data.get("type") == "task":
+            step = data["steps"][-1] if data["steps"] else {}
+            print(f"TAREA {data['id']} «{data['title']}» {data['state']}", step.get("label", ""),
+                  step.get("state", ""), data["error"] or "", (data["chart"] or {}).get("url", ""))
         elif kind == "user-transcription" and data.get("final"):
             print("USUARIO:", data.get("text"))
         elif kind == "bot-output":

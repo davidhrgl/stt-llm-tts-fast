@@ -25,6 +25,7 @@ def test_complete_turn_measures():
         "type": "turn-metrics",
         "turn": 1,
         "complete": True,
+        "delegated": False,
         "language": "es",
         "models": MODELS,
         "turn_detection_ms": 400,
@@ -95,3 +96,34 @@ def test_turns_are_numbered():
 
 def test_bot_speaking_without_user_turn_is_ignored():
     assert new_timer().bot_started_speaking(1.0) is None
+
+
+def test_delegated_turn_measures_up_to_the_notice():
+    timer = new_timer()
+    timer.user_stopped_speaking(vad_timestamp=10.2, stop_secs=0.2)
+    timer.transcription(10.4)
+    timer.turn_ended(10.5)
+    timer.delegated()
+    timer.tts_audio(10.9)
+    record = timer.bot_started_speaking(11.0)
+    assert record["complete"] and record["delegated"]
+    assert record["total_ms"] == 1000
+    assert record["llm_ttft_ms"] is None and record["tts_ttfb_ms"] is None
+
+
+def test_spontaneous_notice_is_not_a_turn():
+    timer = new_timer()
+    full_turn(timer)
+    timer.notice()
+    timer.tts_audio(200.0)
+    assert timer.bot_started_speaking(200.1) is None
+    assert timer.turn_number == 1
+    assert full_turn(timer, base=300.0)["turn"] == 2
+
+
+def test_notice_after_an_unanswered_turn_is_not_its_reply():
+    timer = new_timer()
+    timer.user_stopped_speaking(vad_timestamp=10.2, stop_secs=0.2)
+    timer.turn_ended(10.5)
+    timer.notice()
+    assert timer.bot_started_speaking(40.0) is None

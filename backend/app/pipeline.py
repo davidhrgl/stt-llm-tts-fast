@@ -28,7 +28,9 @@ from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.utils.text.base_text_aggregator import Aggregation, TextType
 from pipecat.utils.text.simple_text_aggregator import SimpleTextAggregator
 
+from app import charts
 from app.registry import Selection
+from app.tasks import INSTRUCTIONS, TaskManager, warm_up_prompts
 
 SYSTEM_PROMPTS = {
     "es": (
@@ -80,6 +82,13 @@ async def warm_up(services: Services, selection: Selection) -> None:
             continue
         pending.append(option.warm_up(service, selection.language))
     await asyncio.gather(*pending)
+    if selection.llm.supports_tasks:
+        language = selection.language
+        prompt = system_prompt(language, with_tasks=True)
+        await asyncio.gather(
+            warm_up_prompts(services.llm._settings.model, prompt, language),
+            asyncio.to_thread(charts.preload),
+        )
     logger.info(
         "Calentamiento terminado en {:.1f} s ({})",
         loop.time() - started,
@@ -87,9 +96,18 @@ async def warm_up(services: Services, selection: Selection) -> None:
     )
 
 
-def build_pipeline(transport, services: Services, language: str):
-    """Devuelve el `Pipeline` para un transporte ya creado."""
-    context = LLMContext(messages=[{"role": "system", "content": SYSTEM_PROMPTS[language]}])
+def system_prompt(language: str, with_tasks: bool) -> str:
+    return SYSTEM_PROMPTS[language] + (INSTRUCTIONS[language] if with_tasks else "")
+
+
+def build_context(language: str, tasks: TaskManager | None = None) -> LLMContext:
+    messages = [{"role": "system", "content": system_prompt(language, tasks is not None)}]
+    return LLMContext(messages=messages, tools=tasks.tools()) if tasks else LLMContext(messages=messages)
+
+
+def build_pipeline(transport, services: Services, language: str, tasks: TaskManager | None = None):
+    """Devuelve el `Pipeline` para un transporte ya creado. Con `tasks`, el LLM puede delegar."""
+    context = build_context(language, tasks)
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(

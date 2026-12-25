@@ -3,12 +3,13 @@
 - GET   /models   idiomas, opciones por categoría y valores por defecto.
 - POST  /session  oferta WebRTC + idioma y modelos → respuesta WebRTC y session_id.
 - PATCH /session  candidatas ICE de la sesión (las envía el cliente JS de Pipecat).
+- GET   /charts/{id}.png  gráfico creado por un subagente en la última sesión.
 """
 
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import Body, FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import registry
@@ -83,6 +84,14 @@ async def post_session(body: dict[str, Any] = Body(...)):
         ) from err
 
     return await sessions.start(request, selection)
+
+
+@app.get("/charts/{chart_id}.png")
+async def get_chart(chart_id: str):
+    png = get_sessions().charts.get(chart_id)
+    if png is None:
+        raise HTTPException(status_code=404, detail={"message": "Ese gráfico ya no está disponible"})
+    return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 @app.patch("/session")

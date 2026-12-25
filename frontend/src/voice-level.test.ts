@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CALM, type Voice, follow, measure } from "./voice-level";
+import { CALM, ROOM_RMS, type Voice, follow, measure, pick } from "./voice-level";
 
 const RATE = 48_000;
 const BINS = 1024;
@@ -46,5 +46,26 @@ describe("suavizado", () => {
     for (let i = 0; i < 60; i++) v = follow(v, CALM, 1000 / 60);
     expect(v.pitch).toBeLessThan(0.05);
     expect(v.level).toBeCloseTo(CALM.level, 1);
+  });
+});
+
+describe("de quién es la voz", () => {
+  const agent: Voice = { pitch: 0.4, level: 0.8 };
+  const user: Voice = { pitch: 0.6, level: 0.5 };
+
+  it("sigue al usuario cuando el agente calla", () => {
+    expect(pick(CALM, user, false)).toBe(user);
+    expect(pick(CALM, CALM, false)).toBe(CALM);
+  });
+
+  it("si suenan los dos, sigue al agente, también en sus pausas", () => {
+    expect(pick(agent, user, true)).toBe(agent);
+    expect(pick(CALM, user, true)).toBe(CALM);
+    expect(pick(agent, user, false)).toBe(agent); // todavía suena lo último que envió
+  });
+
+  it("el ruido de la habitación no llega al umbral del micrófono", () => {
+    expect(measure(tone(900), wave(0.02), RATE, ROOM_RMS)).toEqual(CALM);
+    expect(measure(tone(900), wave(0.1), RATE, ROOM_RMS)).not.toEqual(CALM);
   });
 });

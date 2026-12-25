@@ -32,7 +32,7 @@ def test_get_models_shape(client):
 
 def test_get_models_defaults_per_language(client):
     data = client.get("/models").json()
-    assert data["defaults"]["es"] == {"stt": "whisper-small", "llm": "qwen3-1.7b", "tts": "piper-es"}
+    assert data["defaults"]["es"] == {"stt": "whisper-small", "llm": "qwen3-4b", "tts": "piper-es"}
     assert data["defaults"]["en"]["tts"] == "piper-en"
 
 
@@ -66,5 +66,12 @@ def test_get_models_lists_new_speech_models(client):
     licenses = {o["id"]: o["license"] for o in data["stt"] + data["tts"]}
     assert "OpenRAIL-M" in licenses["supertonic"] and "restricciones" in licenses["supertonic"]
     assert "CC-BY-4.0" in licenses["parakeet-v3"] and "atribución" in licenses["parakeet-v3"]
-    assert data["defaults"]["es"] == {"stt": "whisper-small", "llm": "qwen3-1.7b", "tts": "piper-es"}
-    assert data["defaults"]["en"] == {"stt": "whisper-small", "llm": "qwen3-1.7b", "tts": "piper-en"}
+    assert data["defaults"]["es"] == {"stt": "whisper-small", "llm": "qwen3-4b", "tts": "piper-es"}
+    assert data["defaults"]["en"] == {"stt": "whisper-small", "llm": "qwen3-4b", "tts": "piper-en"}
+
+
+def test_get_models_says_which_llm_supports_tasks(client):
+    data = client.get("/models").json()
+    supports = {o["id"]: o["supports_tasks"] for o in data["llm"]}
+    assert supports == {"qwen3-1.7b": False, "qwen3-4b": True}
+    assert all(supports[data["defaults"][lang]["llm"]] for lang in ("es", "en"))

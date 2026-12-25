@@ -129,14 +129,14 @@ def test_post_session_without_language_uses_spanish_defaults(api):
     assert response.json()["session_id"] == "pc-x"
     selection = sessions.started[0]
     assert selection.language == "es"
-    assert selection.ids() == {"stt": "whisper-small", "llm": "qwen3-1.7b", "tts": "piper-es"}
+    assert selection.ids() == {"stt": "whisper-small", "llm": "qwen3-4b", "tts": "piper-es"}
 
 
 def test_post_session_partial_selection_in_request_data(api):
     client, sessions = api
-    body = {"sdp": "o", "type": "offer", "requestData": {"language": "en", "llm": "qwen3-4b"}}
+    body = {"sdp": "o", "type": "offer", "requestData": {"language": "en", "llm": "qwen3-1.7b"}}
     assert client.post("/session", json=body).status_code == 200
-    assert sessions.started[0].ids() == {"stt": "whisper-small", "llm": "qwen3-4b", "tts": "piper-en"}
+    assert sessions.started[0].ids() == {"stt": "whisper-small", "llm": "qwen3-1.7b", "tts": "piper-en"}
 
 
 def test_post_session_invalid_selection_is_422(api):
@@ -152,3 +152,19 @@ def test_post_session_requires_offer(api):
     client, _ = api
     assert client.post("/session", json={"language": "es"}).status_code == 400
 
+
+
+def test_get_chart(monkeypatch):
+    sessions = SessionManager()
+    monkeypatch.setattr(main.app.state, "sessions", sessions, raising=False)
+    client = TestClient(main.app)
+    response = client.get(f"/charts/{sessions.charts.add(b'png')}.png")
+    assert (response.status_code, response.content) == (200, b"png")
+    assert response.headers["content-type"] == "image/png"
+    assert client.get("/charts/otro.png").status_code == 404
+
+
+async def test_new_session_discards_old_charts(manager):
+    chart_id = manager.charts.add(b"png")
+    await manager.start(offer(), await resolve_selection())
+    assert manager.charts.get(chart_id) is None

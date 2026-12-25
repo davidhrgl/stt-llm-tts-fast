@@ -75,7 +75,7 @@ describe("filtrado por idioma", () => {
 });
 
 const turn = (n: number, total: number | null, complete = true): TurnMetrics => ({
-  type: "turn-metrics",
+  type: "turn-metrics", delegated: false,
   turn: n,
   complete,
   language: "es",

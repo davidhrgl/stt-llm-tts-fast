@@ -18,6 +18,8 @@ export interface ModelInfo {
   default_for: string[];
   available: boolean;
   reason: string | null;
+  /** Solo en los LLM: si puede delegar en subagentes. */
+  supports_tasks?: boolean;
 }
 
 export interface Catalog {
@@ -100,6 +102,8 @@ export interface TurnMetrics {
   type: "turn-metrics";
   turn: number;
   complete: boolean;
+  /** El turno creó una tarea: su primer audio es el aviso de inicio. */
+  delegated: boolean;
   language: string;
   models: Record<Category, string>;
   turn_detection_ms: number | null;

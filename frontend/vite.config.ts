@@ -12,6 +12,7 @@ export default defineConfig({
     proxy: {
       "/models": target,
       "/session": target,
+      "/charts": target,
     },
   },
 });

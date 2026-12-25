@@ -121,10 +121,14 @@ ollama_up() { curl -sf "$OLLAMA_URL/api/tags" >/dev/null 2>&1; }
 ensure_ollama() {
   if ollama_up; then
     say "Ollama ya está en marcha."
+    # No se puede consultar cuántas peticiones atiende a la vez: se avisa siempre.
+    say "  Las tareas en segundo plano necesitan que atienda dos peticiones a la vez."
+    say "  Si no lo has configurado: launchctl setenv OLLAMA_NUM_PARALLEL 2  y vuelve a abrir Ollama."
     return
   fi
   say "Ollama no responde; arrancando ollama serve…"
-  ollama serve > >(prefix "[ollama]") 2>&1 &
+  # Una petición para la conversación y otra para los subagentes.
+  OLLAMA_NUM_PARALLEL="${OLLAMA_NUM_PARALLEL:-2}" ollama serve > >(prefix "[ollama]") 2>&1 &
   OLLAMA_PID=$!
   local i
   for i in $(seq 1 30); do

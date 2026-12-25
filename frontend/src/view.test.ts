@@ -4,7 +4,7 @@ import { resolveTheme } from "./theme";
 import { GOAL_LABEL, type Status, micLabel, shortName, summaryView, voiceNotice } from "./view";
 
 const turn = (total: number | null): TurnMetrics => ({
-  type: "turn-metrics",
+  type: "turn-metrics", delegated: false,
   turn: 1,
   complete: total !== null,
   language: "es",

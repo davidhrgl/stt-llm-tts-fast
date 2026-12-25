@@ -15,6 +15,18 @@ import {
   selectionProblem,
 } from "./catalog";
 import { startMobius } from "./mobius";
+import {
+  type Task,
+  emptyLabel,
+  formatSecs,
+  isRunning,
+  isTask,
+  isTaskNotice,
+  runningLabel,
+  stateLabel,
+  stepsLabel,
+  upsert,
+} from "./tasks";
 import { initTheme } from "./theme";
 import {
   GOAL_LABEL,
@@ -54,12 +66,17 @@ const ui = {
   notice: $<HTMLSpanElement>("notice"),
   mic: $<HTMLButtonElement>("mic"),
   audio: $<HTMLAudioElement>("bot-audio"),
+  tasks: $<HTMLUListElement>("tasks"),
+  taskEmpty: $<HTMLParagraphElement>("task-empty"),
+  taskLive: $<HTMLParagraphElement>("task-live"),
+  taskCount: $<HTMLParagraphElement>("task-count"),
 };
 
 let catalog: Catalog | null = null;
 let client: PipecatClient | null = null;
 let status: Status = "disconnected";
 let turns: TurnMetrics[] = [];
+let tasks: Task[] = [];
 let botLine: HTMLLIElement | null = null;
 let botSpeaking = false;
 let muted = false;
@@ -79,6 +96,7 @@ function setStatus(next: Status) {
   }
   if (next === "disconnected" || next === "error") voiceMeter.stop();
   renderVoice();
+  renderTasks();
   const inSession = next === "connecting" || next === "ready";
   ui.language.disabled = inSession || !catalog;
   for (const c of CATEGORIES) ui.selects[c].disabled = inSession || !catalog;
@@ -140,6 +158,8 @@ function renderInfo(category: Category) {
   const info = ui.infos[category];
   info.classList.toggle("problema", Boolean(view?.why));
   info.textContent = view?.why ? `No se puede usar: ${view.why}` : model ? `Licencia: ${model.license}` : "";
+  if (category === "llm" && model && !view?.why && !model.supports_tasks) info.textContent += " · No admite tareas";
+  if (category === "llm") renderTasks();
   if (view?.why) info.insertAdjacentHTML("afterbegin", '<svg class="ico" aria-hidden="true"><use href="#i-aviso" /></svg>');
 }
 
@@ -192,6 +212,10 @@ function clearConversation() {
   turns = [];
   botLine = null;
   renderSummary();
+  tasks = [];
+  ui.tasks.replaceChildren();
+  ui.taskLive.textContent = "";
+  renderTasks();
 }
 
 function addLine(role: "user" | "bot", text: string): HTMLLIElement {
@@ -214,6 +238,106 @@ function addBotText(text: string) {
 /** Quita el cursor del mensaje que el agente estaba diciendo. */
 function endBotReply() {
   ui.transcript.querySelector(".respondiendo")?.classList.remove("respondiendo");
+}
+
+// ------------------------------------------------------------------ tareas
+
+function updateTask(task: Task) {
+  const before = tasks.find((t) => t.id === task.id)?.state;
+  tasks = upsert(tasks, task);
+  renderTasks();
+  if (task.state === before) return;
+  // Solo los cambios de estado: anunciar cada paso sería demasiado.
+  ui.taskLive.textContent = `${task.title}: ${stateLabel(task, true)}`;
+  if (task.state === "presented" && task.chart) addChart(task);
+}
+
+function renderTasks() {
+  const inSession = status === "ready";
+  const count = runningLabel(tasks, inSession);
+  ui.taskCount.hidden = count === "";
+  ui.taskCount.querySelector("span")!.textContent = count;
+  ui.tasks.hidden = tasks.length === 0;
+  ui.taskEmpty.hidden = tasks.length > 0;
+  const llm = catalog?.llm.find((m) => m.id === ui.selects.llm.value);
+  ui.taskEmpty.textContent = emptyLabel(llm?.supports_tasks ?? true);
+  for (const task of [...tasks].reverse()) {
+    let card = ui.tasks.querySelector<HTMLLIElement>(`[data-id="${task.id}"]`);
+    if (!card) {
+      card = createTaskCard(task.id);
+      ui.tasks.prepend(card);
+    }
+    fillTaskCard(card, task, inSession);
+  }
+}
+
+/** La tarjeta se crea una vez y luego se rellena, para no reiniciar el giro del anillo. */
+function createTaskCard(id: string): HTMLLIElement {
+  const card = document.createElement("li");
+  card.dataset.id = id;
+  card.innerHTML = `
+    <i class="anillo" aria-hidden="true"><svg class="ico"><use /></svg></i>
+    <div>
+      <p class="titulo"><b></b><span class="etiqueta"></span></p>
+      <p class="resultado"></p>
+      <details><summary></summary><ol></ol></details>
+      <small>Datos de prueba</small>
+    </div>`;
+  return card;
+}
+
+function fillTaskCard(card: HTMLLIElement, task: Task, inSession: boolean) {
+  const running = inSession && isRunning(task);
+  const find = <T extends Element>(selector: string) => card.querySelector<T>(selector)!;
+  const wasRunning = card.dataset.running === "true";
+  card.dataset.state = task.state;
+  card.dataset.running = String(running);
+  const icon = task.state === "error" || (isRunning(task) && !running) ? "#i-aviso" : "#i-hecho";
+  find(".anillo use").setAttribute("href", icon);
+  find("b").textContent = task.title;
+  find(".etiqueta").textContent = stateLabel(task, inSession);
+  const result = find<HTMLElement>(".resultado");
+  result.textContent = task.error ?? task.summary ?? "";
+  result.hidden = result.textContent === "";
+  const details = find<HTMLDetailsElement>("details");
+  details.hidden = task.steps.length === 0;
+  // Abiertos mientras trabaja; al terminar se pliegan una vez y ya decide el usuario.
+  if (running !== wasRunning) details.open = running;
+  find("summary").textContent = running ? "Pasos" : stepsLabel(task.steps);
+  find("details ol").replaceChildren(
+    ...task.steps.map((step) => {
+      const li = document.createElement("li");
+      li.dataset.state = step.state;
+      const time = document.createElement("span");
+      time.textContent = formatSecs(step.ms);
+      li.append(step.label, time);
+      return li;
+    }),
+  );
+}
+
+/** El gráfico entra en la conversación cuando el agente empieza a contarlo. */
+function addChart(task: Task) {
+  const chart = task.chart!;
+  const li = addLine("bot", "");
+  li.className = "grafico";
+  const link = document.createElement("a");
+  link.href = chart.url;
+  link.target = "_blank";
+  link.title = "Ver a tamaño completo";
+  const image = document.createElement("img");
+  image.alt = chart.alt;
+  image.width = 1280;
+  image.height = 768;
+  image.onload = () => (ui.transcript.scrollTop = ui.transcript.scrollHeight);
+  image.onerror = () => link.remove(); // quedan el título y la interpretación
+  image.src = chart.url;
+  link.append(image);
+  const title = document.createElement("b");
+  title.textContent = chart.title;
+  const text = document.createElement("p");
+  text.textContent = chart.interpretation;
+  li.append(link, title, text);
 }
 
 // ------------------------------------------------------------------ métricas
@@ -301,24 +425,31 @@ async function start() {
     callbacks: {
       onTrackStarted: (track, participant) => {
         if (client !== current) return;
-        if (!participant?.local && track.kind === "audio") {
-          ui.audio.srcObject = new MediaStream([track]);
-          voiceMeter.listen(track);
+        if (track.kind !== "audio") return;
+        if (participant?.local) {
+          voiceMeter.listen("user", track); // solo se mide: no se reproduce
+          return;
         }
+        ui.audio.srcObject = new MediaStream([track]);
+        voiceMeter.listen("agent", track);
       },
       onUserStartedSpeaking: () => {
         if (client !== current) return;
+        voiceMeter.userSpeaking = true;
         botLine = null;
         endBotReply();
       },
+      onUserStoppedSpeaking: () => {
+        if (client === current) voiceMeter.userSpeaking = false;
+      },
       onBotStartedSpeaking: () => {
         if (client !== current) return;
-        botSpeaking = true;
+        botSpeaking = voiceMeter.agentSpeaking = true;
         renderVoice();
       },
       onBotStoppedSpeaking: () => {
         if (client !== current) return;
-        botSpeaking = false;
+        botSpeaking = voiceMeter.agentSpeaking = false;
         endBotReply();
         renderVoice();
       },
@@ -333,6 +464,11 @@ async function start() {
       onServerMessage: (data) => {
         if (client !== current) return;
         if (isTurnMetrics(data)) addTurn(data);
+        else if (isTask(data)) updateTask(data);
+        else if (isTaskNotice(data)) {
+          botLine = null; // lo que diga ahora no continúa su respuesta anterior
+          endBotReply();
+        }
       },
       onDisconnected: () => {
         if (client !== current) return;

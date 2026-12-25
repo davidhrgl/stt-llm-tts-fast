@@ -93,12 +93,12 @@ async def test_present_piper_voice_is_available(monkeypatch, tmp_path):
 async def test_defaults_without_selection(all_available):
     selection = await resolve_selection()
     assert selection.language == "es"
-    assert selection.ids() == {"stt": "whisper-small", "llm": "qwen3-1.7b", "tts": "piper-es"}
+    assert selection.ids() == {"stt": "whisper-small", "llm": "qwen3-4b", "tts": "piper-es"}
 
 
 async def test_english_defaults(all_available):
     selection = await resolve_selection(language="en")
-    assert selection.ids() == {"stt": "whisper-small", "llm": "qwen3-1.7b", "tts": "piper-en"}
+    assert selection.ids() == {"stt": "whisper-small", "llm": "qwen3-4b", "tts": "piper-en"}
 
 
 async def test_partial_selection_uses_defaults(all_available):
