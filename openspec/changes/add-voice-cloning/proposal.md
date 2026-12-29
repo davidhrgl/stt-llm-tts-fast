@@ -32,6 +32,7 @@ Fuera de alcance:
 ### Modified Capabilities
 
 - `model-catalog`: la categoría `tts` incluye, además de los modelos fijos, una opción por cada voz clonada.
+- `voice-session`: el agente descarta su propia voz cuando vuelve por el micrófono.
 - `web-console`: la barra lateral pasa a tener dos módulos, «Voz» y «Clonación».
 
 ## Impact

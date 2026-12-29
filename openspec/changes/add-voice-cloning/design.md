@@ -120,6 +120,19 @@ Una vista propia (`#clonacion`) junto a «Voz» (`#voz`), en la misma página. L
 - *Ventana dentro de «Voz»:* fue la primera versión y se descartó a petición del usuario: escondía el módulo y lo ataba a la conversación.
 - *Página HTML aparte:* al cambiar de módulo se cortaría la conversación.
 
+### 10. Eco del agente en el servidor
+
+Al probar el módulo en Safari, el agente se tomaba a sí mismo por el usuario. Medido el 29-12-2026 en Safari 27.3 con los altavoces del Mac: la cancelación de eco está activa y deja el eco entre −50 y −95 dB, pero se le escapan ráfagas de unos −25 dB.
+
+El backend sabe qué está sonando, así que un filtro de entrada (`app/echo.py`) busca con qué retraso encaja mejor el micrófono con lo enviado y mide su coherencia. Si es alta, es eco y se cambia por silencio. Mientras suena el agente, y 1 s después, el micrófono se retrasa 250 ms para poder decidir.
+
+- *Ignorar el micrófono mientras habla el agente:* más simple, pero impide interrumpirlo.
+- *Comparar el texto transcrito con lo que dijo el agente:* el STT trabaja por segmentos, así que cada interrupción esperaría a que el usuario terminara la frase.
+- *Comparar la energía por bandas:* probado y descartado; no separa bien el eco de otra voz.
+- *AEC3 de WebRTC en el servidor:* añade una dependencia, y está pensado para un eco continuo, no para lo que deja otra cancelación.
+
+Además, en Safari el micrófono sin procesar puede entregar silencio si la página ya lo usó con cancelación de eco. «Clonación» lo comprueba antes de grabar y, si pasa, lo pide con el tratamiento normal.
+
 ## Risks / Trade-offs
 
 - [El motor es lento o la voz no se parece] → Prueba previa con criterios de parada, antes de construir nada más.

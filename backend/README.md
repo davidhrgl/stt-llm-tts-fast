@@ -109,6 +109,16 @@ curl -F audio=@mi-voz.m4a -F name="Mi voz" -F consent=true http://localhost:8000
 
 Para medir el motor con un fragmento: `uv run python -m scripts.check_voice_clone voz.m4a --text "Lo que dice" --out voices/prueba` (con `--busy`, mientras el LLM genera).
 
+## Eco del agente
+
+El navegador cancela el eco de los altavoces, pero Safari deja pasar ráfagas y el agente se contestaba solo. `app/echo.py` compara el micrófono con lo que el agente está diciendo y descarta lo que coincide. Se le puede seguir interrumpiendo, también cuando usa tu voz clonada; mientras habla, el micrófono va 250 ms por detrás.
+
+Cada eco descartado se anota en el registro como `Eco del agente descartado (coherencia …, retraso …)`. Para reproducir el problema sin altavoces, el cliente de prueba puede devolver la voz del agente por el micrófono:
+
+```bash
+uv run python -m scripts.e2e_client --language es --echo -12 --wait 16 "¿Qué se puede visitar en Oaxaca?"
+```
+
 ## Tareas en segundo plano
 
 Con un LLM que admite tareas, el agente tiene una sola herramienta, `start_task`. Al llamarla:

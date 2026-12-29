@@ -6,7 +6,6 @@ import {
   MAX_SECS,
   MAX_TEXT_CHARS,
   READING_TEXT,
-  RECORDING_CONSTRAINTS,
   createVoice,
   deleteVoice,
   downloadName,
@@ -15,6 +14,7 @@ import {
   generateSpeech,
   listVoices,
   micErrorMessage,
+  openRecordingMic,
   referenceUrl,
   speechProblem,
   updateVoice,
@@ -161,7 +161,7 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
     render();
     let stream: MediaStream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia(RECORDING_CONSTRAINTS);
+      stream = await openRecordingMic();
     } catch (err) {
       say(cloneMessage, micErrorMessage(err), true);
       return;

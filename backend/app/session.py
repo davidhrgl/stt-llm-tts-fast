@@ -23,6 +23,7 @@ from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
 from pipecat.workers.runner import WorkerRunner
 
 from app.charts import ChartStore
+from app.echo import EchoFilter
 from app.ice import allow_loopback_candidates
 from app.metrics import TurnTimer, make_observer
 from app.pipeline import Services, build_pipeline, create_services, warm_up
@@ -138,9 +139,12 @@ class SessionManager:
     def _launch(
         self, connection: SmallWebRTCConnection, services: Services, selection: Selection
     ) -> ActiveSession:
+        echo_filter = EchoFilter()
         transport = SmallWebRTCTransport(
             webrtc_connection=connection,
-            params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
+            params=TransportParams(
+                audio_in_enabled=True, audio_out_enabled=True, audio_in_filter=echo_filter
+            ),
         )
         timer = TurnTimer(language=selection.language, models=selection.ids())
         worker: PipelineWorker | None = None
@@ -155,7 +159,7 @@ class SessionManager:
             chat = ollama_chat(services.llm._settings.model, asyncio.Semaphore(1))
             tasks = TaskManager(selection.language, chat, self.charts, send_record, timer)
 
-        pipeline = build_pipeline(transport, services, selection.language, tasks)
+        pipeline = build_pipeline(transport, services, selection.language, tasks, echo_filter)
         worker = PipelineWorker(
             pipeline,
             params=PipelineParams(enable_metrics=True),

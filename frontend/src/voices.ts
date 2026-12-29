@@ -24,6 +24,42 @@ export const RECORDING_CONSTRAINTS: MediaStreamConstraints = {
   audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
 };
 
+/** Pico por debajo del cual no llega nada del micrófono: hasta una sala callada da más. */
+const DEAD_PEAK = 1e-4;
+const PROBE_MS = 500;
+
+export const isDead = (wave: Float32Array) => wave.every((x) => Math.abs(x) < DEAD_PEAK);
+
+/** Escucha medio segundo y dice si el micrófono está mudo. */
+async function deliversNothing(stream: MediaStream): Promise<boolean> {
+  const context = new AudioContext();
+  try {
+    const analyser = context.createAnalyser();
+    context.createMediaStreamSource(stream).connect(analyser);
+    const wave = new Float32Array(analyser.fftSize);
+    const end = performance.now() + PROBE_MS;
+    while (performance.now() < end) {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      analyser.getFloatTimeDomainData(wave);
+      if (!isDead(wave)) return false;
+    }
+    return context.state === "running"; // parado no mide nada: no se puede afirmar
+  } finally {
+    void context.close();
+  }
+}
+
+/**
+ * Micrófono para grabar. Safari puede entregar silencio al pedirlo sin procesar si la
+ * página ya lo usó con cancelación de eco (en una conversación): entonces se pide normal.
+ */
+export async function openRecordingMic(): Promise<MediaStream> {
+  const stream = await navigator.mediaDevices.getUserMedia(RECORDING_CONSTRAINTS);
+  if (!(await deliversNothing(stream))) return stream;
+  stream.getTracks().forEach((t) => t.stop());
+  return navigator.mediaDevices.getUserMedia({ audio: true });
+}
+
 export const optionId = (voiceId: string) => `voice-${voiceId}`;
 
 export interface Draft {

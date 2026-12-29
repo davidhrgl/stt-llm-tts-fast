@@ -8,6 +8,7 @@ import {
   draftProblem,
   formatClock,
   listVoices,
+  isDead,
   micErrorMessage,
   speechProblem,
   voiceDetail,
@@ -62,6 +63,11 @@ describe("generar audio", () => {
     expect(downloadName("声", "…")).toBe("audio.wav");
     expect(downloadName("a", "b ".repeat(80)).length).toBeLessThanOrEqual(54);
   });
+});
+
+it("distingue un micrófono mudo de una sala callada", () => {
+  expect(isDead(new Float32Array(64))).toBe(true);
+  expect(isDead(new Float32Array(64).fill(0.0005, 10, 12))).toBe(false);
 });
 
 describe("API", () => {

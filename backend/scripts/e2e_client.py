@@ -25,13 +25,14 @@ import uuid
 import httpx
 import numpy as np
 from aiortc import MediaStreamTrack, RTCPeerConnection, RTCSessionDescription
-from av import AudioFrame
+from av import AudioFrame, AudioResampler
 from piper import PiperVoice
 
 from app.registry import PIPER_DIR
 
 SAMPLE_RATE = 16000
 FRAME_SAMPLES = 320  # 20 ms
+ECHO_DELAY_SECS = 0.2
 VOICES = {"es": "es_MX-claude-high", "en": "en_US-amy-medium"}
 
 
@@ -59,11 +60,18 @@ class Microphone(MediaStreamTrack):
     def __init__(self):
         super().__init__()
         self._queue = np.zeros(0, dtype=np.int16)
+        self._echo = np.zeros(0, dtype=np.int16)
         self._pts = 0
         self._start = None
 
     def say(self, samples: np.ndarray):
         self._queue = np.concatenate([self._queue, samples])
+
+    def leak(self, samples: np.ndarray):
+        """Eco: lo que suena por los altavoces y vuelve a entrar."""
+        if not len(self._echo):
+            self._echo = np.zeros(int(SAMPLE_RATE * ECHO_DELAY_SECS), dtype=np.int16)
+        self._echo = np.concatenate([self._echo, samples])
 
     @property
     def speaking(self) -> bool:
@@ -77,6 +85,8 @@ class Microphone(MediaStreamTrack):
             await asyncio.sleep(wait)
         chunk, self._queue = self._queue[:FRAME_SAMPLES], self._queue[FRAME_SAMPLES:]
         chunk = np.pad(chunk, (0, FRAME_SAMPLES - len(chunk)))
+        echo, self._echo = self._echo[:FRAME_SAMPLES], self._echo[FRAME_SAMPLES:]
+        chunk[: len(echo)] += echo
         frame = AudioFrame.from_ndarray(chunk.reshape(1, -1), format="s16", layout="mono")
         frame.sample_rate = SAMPLE_RATE
         frame.pts = self._pts
@@ -101,6 +111,10 @@ async def main():
     parser.add_argument(
         "--loopback-only", action="store_true",
         help="ofrecer solo la candidata 127.0.0.1 (simula una máquina sin red)",
+    )
+    parser.add_argument(
+        "--echo", type=float, metavar="DB",
+        help="devolver por el micrófono la voz del agente con esta ganancia (por ejemplo, -12)",
     )
     parser.add_argument("phrases", nargs="+")
     args = parser.parse_args()
@@ -135,10 +149,15 @@ async def main():
     @pc.on("track")
     def on_track(track):
         async def drain():
+            resampler = AudioResampler("s16", "mono", SAMPLE_RATE)
             while True:
                 try:
-                    await track.recv()
+                    frame = await track.recv()
                     received_audio["frames"] += 1
+                    if args.echo is not None:
+                        for out in resampler.resample(frame):
+                            samples = out.to_ndarray().reshape(-1) * 10 ** (args.echo / 20)
+                            mic.leak(samples.astype(np.int16))
                 except Exception:  # noqa: BLE001
                     return
 

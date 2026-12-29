@@ -29,6 +29,7 @@ from pipecat.utils.text.base_text_aggregator import Aggregation, TextType
 from pipecat.utils.text.simple_text_aggregator import SimpleTextAggregator
 
 from app import charts
+from app.echo import EchoFilter, EchoReference
 from app.registry import Selection
 from app.tasks import INSTRUCTIONS, TaskManager, warm_up_prompts
 
@@ -105,8 +106,17 @@ def build_context(language: str, tasks: TaskManager | None = None) -> LLMContext
     return LLMContext(messages=messages, tools=tasks.tools()) if tasks else LLMContext(messages=messages)
 
 
-def build_pipeline(transport, services: Services, language: str, tasks: TaskManager | None = None):
-    """Devuelve el `Pipeline` para un transporte ya creado. Con `tasks`, el LLM puede delegar."""
+def build_pipeline(
+    transport,
+    services: Services,
+    language: str,
+    tasks: TaskManager | None = None,
+    echo_filter: EchoFilter | None = None,
+):
+    """Devuelve el `Pipeline` para un transporte ya creado. Con `tasks`, el LLM puede delegar.
+
+    `echo_filter` es el filtro de entrada del transporte: aquí se le da lo que va sonando.
+    """
     context = build_context(language, tasks)
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
         context,
@@ -124,6 +134,7 @@ def build_pipeline(transport, services: Services, language: str, tasks: TaskMana
             ThinkFilter(),
             services.tts,
             transport.output(),
+            *([EchoReference(echo_filter)] if echo_filter else []),
             assistant_aggregator,
         ]
     )
