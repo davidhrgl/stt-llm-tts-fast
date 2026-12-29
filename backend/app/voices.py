@@ -26,6 +26,9 @@ VOICES_DIR = Path(__file__).resolve().parent.parent / "voices"
 DEFAULT_CLONING_MODEL = "qwen3-tts-0.6b"
 SAMPLE_RATE = 24000  # la frecuencia de Qwen3-TTS
 MIN_SECS, MAX_SECS = 5, 30
+# Todos los audios juntos. Con 54 s la síntesis ya no va más rápido que la voz (medido).
+MAX_TOTAL_SECS = 50
+CLIP_GAP_SECS = 0.3
 MAX_BYTES = 20 * 1024 * 1024
 MAX_NAME_CHARS = 40
 MAX_TRANSCRIPT_CHARS = 1000
@@ -56,6 +59,7 @@ class Voice:
     created_at: str
     consent_at: str
     model: str = DEFAULT_CLONING_MODEL  # id en `registry.CLONING_MODELS`
+    clips: int = 1  # audios unidos en `reference.wav`
 
     @property
     def reference(self) -> Path:
@@ -173,41 +177,65 @@ def _write_json(folder: Path, voice: Voice) -> None:
     partial.replace(folder / "voice.json")
 
 
+def _in_clip(err: VoiceError, position: int, clips: list) -> VoiceError:
+    return VoiceError(f"Audio {position}: {err}") if len(clips) > 1 else err
+
+
+def _join(audios: list[np.ndarray]) -> np.ndarray:
+    gap = np.zeros(int(CLIP_GAP_SECS * SAMPLE_RATE), dtype=np.float32)
+    parts = [part for audio in audios for part in (gap, audio)]
+    return np.concatenate(parts[1:])
+
+
 def create_voice(
     name: str,
-    data: bytes,
-    transcript: str = "",
+    clips: list[tuple[bytes, str]],
     *,
     consent: bool,
     model: str = DEFAULT_CLONING_MODEL,
 ) -> Voice:
-    """Valida el fragmento y guarda la voz. Bloqueante: decodifica y puede transcribir."""
+    """Une los audios, cada uno con su texto (vacío: se transcribe), y guarda la voz. Bloqueante."""
     if not consent:
         raise VoiceError("Confirma que la voz es tuya o que tienes permiso para usarla")
     name = _clean_name(name)
-    samples = decode(data)
-    validate(samples)
-    if not transcript.strip():
-        transcript = transcribe(data)
-        if not transcript:
-            raise VoiceError(
-                "No se reconoció ninguna palabra: usa otro fragmento o escribe lo que dice"
+    audios = []
+    for position, (data, _) in enumerate(clips, 1):
+        try:
+            samples = decode(data)
+            validate(samples)
+        except VoiceError as err:
+            raise _in_clip(err, position, clips) from err
+        audios.append(samples)
+    duration = sum(map(len, audios)) / SAMPLE_RATE
+    if duration > MAX_TOTAL_SECS + DURATION_MARGIN_SECS:
+        raise VoiceError(f"Los audios suman {duration:.0f} s: el máximo es {MAX_TOTAL_SECS}")
+    # Transcribir es lo lento: solo cuando ya se sabe que todos los audios valen.
+    texts = []
+    for position, (data, text) in enumerate(clips, 1):
+        text = text.strip() or transcribe(data)
+        if not text:
+            raise _in_clip(
+                VoiceError("No se reconoció ninguna palabra: usa otro audio o escribe lo que dice"),
+                position,
+                clips,
             )
+        texts.append(text)
     now = datetime.now(UTC).isoformat(timespec="seconds")
     voice = Voice(
         id=secrets.token_hex(6),
         name=name,
-        transcript=_clean_transcript(transcript),
-        duration_seconds=round(len(samples) / SAMPLE_RATE, 1),
+        transcript=_clean_transcript(" ".join(texts)),
+        duration_seconds=round(duration, 1),
         created_at=now,
         consent_at=now,
         model=model,
+        clips=len(clips),
     )
     # Se escribe con otro nombre y se renombra: un fallo no deja una voz a medias.
     partial = VOICES_DIR / f".{voice.id}.part"
     partial.mkdir(parents=True)
     try:
-        (partial / "reference.wav").write_bytes(wav_bytes(samples))
+        (partial / "reference.wav").write_bytes(wav_bytes(_join(audios)))
         _write_json(partial, voice)
         partial.rename(VOICES_DIR / voice.id)
     except BaseException:

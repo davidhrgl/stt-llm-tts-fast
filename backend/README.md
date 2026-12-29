@@ -68,8 +68,8 @@ uv run uvicorn app.main:app --port 8000
 | `POST` | `/session` | Recibe la oferta WebRTC (`sdp`, `type`) y en `requestData` el idioma y los modelos (`language`, `stt`, `llm`, `tts`, todos opcionales). Cierra la sesión anterior, carga y calienta los modelos y devuelve la respuesta WebRTC con `session_id`. Selección inválida → `422` con `{category, message}` |
 | `PATCH` | `/session` | Candidatas ICE de la sesión (`pc_id`, `candidates`) |
 | `GET` | `/charts/{id}.png` | Gráfico de una tarea. Están en memoria hasta que se inicia otra sesión |
-| `GET` | `/voices` | Voces clonadas: `id`, `name`, `transcript`, `duration_seconds`, `created_at`, `model` |
-| `POST` | `/voices` | Crea una voz. Formulario con `audio`, `name`, `consent=true` y, si se quiere, `transcript` y `model` (id de `cloning`; `422` si no existe) |
+| `GET` | `/voices` | Voces clonadas: `id`, `name`, `transcript`, `duration_seconds`, `created_at`, `model`, `clips` (cuántos audios la forman) |
+| `POST` | `/voices` | Crea una voz con uno o varios `audio` (repite el campo, hasta 50 s en total). Formulario con `audio`, `name`, `consent=true` y, si se quiere, `transcript` (uno por audio, en el mismo orden) y `model` (id de `cloning`; `422` si no existe) |
 | `PATCH` | `/voices/{id}` | Corrige `name`, `transcript` o `model` |
 | `DELETE` | `/voices/{id}` | Borra la voz y sus archivos. `409` si la usa la sesión activa |
 | `GET` | `/voices/{id}/reference` | WAV con el fragmento original |

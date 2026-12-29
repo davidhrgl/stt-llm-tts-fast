@@ -3,26 +3,33 @@
 
 import type { CloningModel, ModelInfo } from "./catalog";
 import {
+  estimateSeconds, expectedLabel, learn, loadFactors, progress, remainingLabel, saveFactors,
+} from "./speech-progress";
+import {
+  type Clip,
   type Draft,
   type Voice,
   MAX_SECS,
   MAX_TEXT_CHARS,
   READING_TEXTS,
   catalogVoices,
+  clipProblem,
+  clipsSummary,
   createVoice,
   deleteVoice,
   downloadName,
   draftProblem,
+  fits,
   formatClock,
   generateSpeech,
-  isReadingText,
-  languagesLabel,
   listVoices,
   micErrorMessage,
   modelInfo,
   modelName,
+  nameClip,
   openRecordingMic,
   optionId,
+  readSeconds,
   referenceUrl,
   speechProblem,
   updateVoice,
@@ -49,9 +56,10 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
   const clock = $("clone-clock");
   const readingChoice = $<HTMLSelectElement>("clone-reading-choice");
   const file = $<HTMLInputElement>("clone-file");
-  const player = $<HTMLAudioElement>("clone-player");
+  const clipsBox = $<HTMLFieldSetElement>("clone-clips-box");
+  const clipsList = $<HTMLUListElement>("clone-clips");
+  const clipsTotal = $("clone-total");
   const name = $<HTMLInputElement>("clone-name");
-  const transcript = $<HTMLTextAreaElement>("clone-transcript");
   const consent = $<HTMLInputElement>("clone-consent");
   const create = $<HTMLButtonElement>("clone-create");
   const missing = $("clone-missing");
@@ -60,7 +68,6 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
   const cloneModelInfo = $("clone-model-info");
   // Biblioteca
   const list = $<HTMLUListElement>("library-list");
-  const catalogList = $<HTMLUListElement>("catalog-list");
   const empty = $("library-empty");
   const libraryMessage = $("library-message");
   // Generar
@@ -73,6 +80,9 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
   const speechMissing = $("speech-missing");
   const speechModel = $("speech-model");
   const speechMessage = $("speech-message");
+  const speechProgress = $("speech-progress");
+  const speechBar = $<HTMLProgressElement>("speech-bar");
+  const speechLeft = $("speech-left");
   const results = $<HTMLUListElement>("speech-results");
 
   let voices: Voice[] = [];
@@ -80,11 +90,13 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
   let stock: ModelInfo[] = []; // TTS de serie
   let language = speechLanguage.value; // el que eligió el usuario, aunque la voz actual no lo hable
   let picked = ""; // voz elegida a propósito para generar; si no, la primera
-  let audio: Blob | null = null;
+  let clips: { clip: Clip; choice: HTMLInputElement }[] = []; // solo en la página: se pierden al recargar
+  let clipNumber = 0;
   let recorder: MediaRecorder | null = null;
   let busy = false; // una operación cada vez
   let starting = false; // esperando el permiso del micrófono
   let inSession = false;
+  let factors = loadFactors();
 
   readingChoice.append(...READING_TEXTS.map((r) => new Option(r.name)));
   const showReading = () => ($("clone-reading").textContent = READING_TEXTS[readingChoice.selectedIndex].text);
@@ -94,17 +106,23 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
   // ---------------------------------------------------------------- estado
 
   const draft = (): Draft => ({
-    name: name.value, transcript: transcript.value, consent: consent.checked, audio, model: cloneModel.value,
+    name: name.value, consent: consent.checked, model: cloneModel.value,
+    clips: clips.filter((c) => c.choice.checked).map((c) => c.clip),
   });
 
   function render() {
     const recording = recorder !== null;
-    const problem = draftProblem(draft());
-    record.textContent = recording ? "Detener" : audio ? "Grabar otra vez" : "Grabar";
+    const current = draft();
+    const problem = draftProblem(current, clips.length);
+    record.textContent = recording ? "Detener" : clips.length ? "Grabar otro" : "Grabar";
     record.dataset.recording = String(recording);
     record.disabled = busy || starting;
     file.disabled = busy || recording || starting;
     readingChoice.disabled = busy || recording || starting;
+    clipsBox.hidden = clips.length === 0;
+    clipsBox.disabled = busy;
+    clipsTotal.textContent = clipsSummary(current.clips, clips.length);
+    clipsTotal.classList.toggle("problema", !fits(current.clips));
     create.disabled = busy || recording || problem !== null;
     missing.textContent = recording ? "" : (problem ?? "");
 
@@ -116,7 +134,7 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
     empty.hidden = voices.length > 0;
     list.hidden = voices.length === 0;
     root.querySelectorAll<HTMLButtonElement>(".biblioteca button").forEach((b) => {
-      b.disabled = busy || b.dataset.unavailable !== undefined || (b.dataset.use !== undefined && inSession);
+      b.disabled = busy || (b.dataset.use !== undefined && inSession);
     });
 
     const why = speechProblem({
@@ -131,8 +149,35 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
     speechVoice.disabled = busy || speechVoice.options.length === 0;
     speechLanguage.disabled = busy;
     speechCreate.disabled = busy || recording || why !== null;
-    speechMissing.textContent = busy ? "" : (why ?? "");
+    speechMissing.textContent = busy ? "" : (why ?? expectedLabel(expectedSeconds()));
     speechCount.textContent = `${speechText.value.length} / ${MAX_TEXT_CHARS}`;
+  }
+
+  /** Lo que tardará el audio con la voz y el texto actuales. */
+  function expectedSeconds(): number {
+    const cloned = voices.find((v) => optionId(v.id) === speechVoice.value);
+    return estimateSeconds(speechVoice.value, speechText.value.trim().length, factors, cloned?.duration_seconds);
+  }
+
+  /** Barra de progreso hasta que termine `action`; si va bien, aprende de lo que tardó. */
+  async function withProgress<T>(id: string, expected: number, action: () => Promise<T>): Promise<T> {
+    const began = performance.now();
+    const elapsed = () => (performance.now() - began) / 1000;
+    const paint = () => {
+      speechBar.value = progress(elapsed(), expected) * 100;
+      speechLeft.textContent = remainingLabel(elapsed(), expected);
+      speechProgress.hidden = elapsed() < 0.4; // que no parpadee con las voces más rápidas
+    };
+    const timer = setInterval(paint, 100);
+    try {
+      const value = await action();
+      factors = learn(factors, id, expected, elapsed());
+      saveFactors(factors);
+      return value;
+    } finally {
+      clearInterval(timer);
+      speechProgress.hidden = true;
+    }
   }
 
   /** Piper habla un solo idioma: los demás no se pueden elegir. */
@@ -213,13 +258,52 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
 
   // ---------------------------------------------------------------- clonar
 
-  function setAudio(blob: Blob | null) {
-    if (player.src) URL.revokeObjectURL(player.src);
-    audio = blob;
-    player.hidden = blob === null;
-    if (blob) player.src = URL.createObjectURL(blob);
-    else player.removeAttribute("src");
+  /** Añade el audio a la lista, elegido si sirve y cabe. Devuelve si sirve. */
+  function addClip(clip: Clip): boolean {
+    const problem = clipProblem(clip);
+    const url = URL.createObjectURL(clip.audio);
+    const li = document.createElement("li");
+    const choice = document.createElement("input");
+    choice.type = "checkbox";
+    choice.checked = problem === null && fits([...draft().clips, clip]);
+    const title = document.createElement("span");
+    title.textContent = clip.title;
+    const label = document.createElement("label");
+    label.className = "casilla";
+    label.append(choice, title);
+    const detail = document.createElement("small");
+    const length = clip.seconds === null ? "Duración desconocida" : `${Math.round(clip.seconds)} s`;
+    detail.textContent = problem ? `${length} · ${problem}` : length;
+    detail.classList.toggle("problema", problem !== null);
+    const sound = document.createElement("audio");
+    sound.controls = true;
+    sound.src = url;
+    sound.setAttribute("aria-label", clip.title);
+    const text = document.createElement("textarea");
+    text.rows = 3;
+    text.maxLength = 1000;
+    text.value = clip.transcript;
+    text.placeholder = "Vacío: se transcribe solo y luego lo puedes corregir";
+    text.addEventListener("input", () => (clip.transcript = text.value));
+    const remove = button("Eliminar", { name: clip.title }, () => {
+      sound.pause();
+      URL.revokeObjectURL(url);
+      li.remove();
+      clips = clips.filter((c) => c.clip !== clip);
+      say(cloneMessage, "");
+      render();
+      record.focus();
+    });
+    const actions = document.createElement("div");
+    actions.className = "acciones";
+    actions.append(remove);
+    li.append(label, detail, sound, field("Lo que dice el audio", text), actions);
+    clipsList.append(li);
+    clips.push({ clip, choice });
+    if (!problem && !choice.checked)
+      say(cloneMessage, `«${clip.title}» no cabe con los que ya elegiste. Desmarca otro si lo prefieres.`);
     render();
+    return problem === null;
   }
 
   async function startRecording() {
@@ -240,15 +324,16 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
     const release = () => stream.getTracks().forEach((t) => t.stop());
     if (root.hidden) return release(); // cambió de módulo mientras se pedía el permiso
     const chunks: Blob[] = [];
-    const { text } = READING_TEXTS[readingChoice.selectedIndex];
+    const reading = readingChoice.selectedIndex;
     const current = new MediaRecorder(stream);
     const began = performance.now();
+    let cutOff = false;
     const timer = setInterval(() => {
       const secs = (performance.now() - began) / 1000;
       clock.textContent = formatClock(secs);
       if (secs >= MAX_SECS && current.state === "recording") {
+        cutOff = true;
         current.stop();
-        say(cloneMessage, `La grabación se detuvo a los ${MAX_SECS} segundos. Quita del texto lo que no llegaste a leer.`);
       }
     }, 100);
     current.ondataavailable = (e) => chunks.push(e.data);
@@ -256,10 +341,19 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
       clearInterval(timer);
       release();
       recorder = null;
-      file.value = "";
-      // Lo que el usuario haya escrito o corregido no se toca.
-      if (!transcript.value.trim() || isReadingText(transcript.value)) transcript.value = text;
-      setAudio(new Blob(chunks, { type: current.mimeType }));
+      clock.textContent = "";
+      const { name: title, text } = READING_TEXTS[reading];
+      const usable = addClip({
+        title: `Grabación ${++clipNumber} · ${title}`,
+        audio: new Blob(chunks, { type: current.mimeType }),
+        transcript: text,
+        seconds: (performance.now() - began) / 1000,
+      });
+      if (cutOff)
+        say(cloneMessage, `La grabación se detuvo a los ${MAX_SECS} segundos. Quita de su texto lo que no llegaste a leer.`);
+      if (!usable) return;
+      readingChoice.selectedIndex = (reading + 1) % READING_TEXTS.length; // para grabar otro
+      showReading();
     };
     recorder = current;
     clock.textContent = formatClock(0);
@@ -272,30 +366,30 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
     else void startRecording();
   });
 
-  file.addEventListener("change", () => {
-    const chosen = file.files?.[0];
-    if (!chosen) return;
-    // El texto de la grabación no vale para otro audio: vacío, lo transcribe el backend.
-    if (isReadingText(transcript.value)) transcript.value = "";
-    clock.textContent = "";
+  file.addEventListener("change", async () => {
+    const chosen = [...(file.files ?? [])];
+    file.value = "";
     say(cloneMessage, "");
-    setAudio(chosen);
+    for (const audio of chosen) {
+      const seconds = await readSeconds(audio);
+      addClip({ title: `Archivo ${++clipNumber} · ${audio.name}`, audio, transcript: "", seconds });
+    }
   });
 
   readingChoice.addEventListener("change", showReading);
   form.addEventListener("input", render);
   form.addEventListener("submit", (e) => {
     e.preventDefault();
-    if (recorder || draftProblem(draft())) return;
-    const automatic = !transcript.value.trim();
+    const sent = draft();
+    if (recorder || draftProblem(sent)) return;
+    const automatic = sent.clips.some((c) => !c.transcript.trim());
     void run(cloneMessage, automatic ? "Transcribiendo y creando la voz…" : "Creando la voz…", async () => {
-      const voice = await createVoice(draft());
-      const reading = readingChoice.selectedIndex; // el siguiente fragmento, con el texto siguiente
-      form.reset();
-      readingChoice.selectedIndex = (reading + 1) % READING_TEXTS.length;
-      showReading();
-      clock.textContent = "";
-      setAudio(null);
+      const voice = await createVoice(sent).catch((err: Error) => {
+        throw new Error(nameClip(err.message, sent.clips));
+      });
+      // Los audios se quedan, para probar otra combinación.
+      name.value = "";
+      consent.checked = false;
       picked = optionId(voice.id);
       await refresh();
       await onChange();
@@ -311,7 +405,8 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
   function button(label: string, voice: { name: string }, action?: () => void): HTMLButtonElement {
     const el = document.createElement("button");
     el.type = action ? "button" : "submit";
-    el.className = "secundario";
+    // «Contorno», salvo lo principal de cada ficha; los que envían un formulario van rellenos.
+    el.className = action ? "contorno" : "secundario";
     el.textContent = label;
     el.setAttribute("aria-label", `${label}: ${voice.name}`);
     if (action) el.addEventListener("click", action);
@@ -324,35 +419,6 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
     text.textContent = label;
     el.append(text, control);
     return el;
-  }
-
-  function useButtons(voice: { name: string }, id: string): HTMLButtonElement[] {
-    const use = button("Usar en conversación", voice, () => onUse(id));
-    use.dataset.use = "";
-    return [button("Generar audio", voice, () => pickSpeaker(id)), use];
-  }
-
-  /** Voz de serie: no se edita ni se borra. */
-  function stockCard(option: ModelInfo): HTMLLIElement {
-    const li = document.createElement("li");
-    const title = document.createElement("b");
-    title.textContent = option.name;
-    const detail = document.createElement("small");
-    detail.textContent = `${languagesLabel(option.languages)} · Licencia: ${option.license}`;
-    const actions = document.createElement("div");
-    actions.className = "acciones";
-    const buttons = useButtons(option, option.id);
-    actions.append(...buttons);
-    li.append(title, detail);
-    if (!option.available) {
-      const why = document.createElement("small");
-      why.className = "problema";
-      why.textContent = `No se puede usar: ${option.reason ?? "no disponible"}`;
-      li.append(why);
-      for (const b of buttons) b.dataset.unavailable = "";
-    }
-    li.append(actions);
-    return li;
   }
 
   function card(voice: Voice): HTMLLIElement {
@@ -370,10 +436,15 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
     original.src = referenceUrl(voice.id);
     original.setAttribute("aria-label", `Fragmento original de ${voice.name}`);
 
+    const generate = button("Generar audio", voice, () => pickSpeaker(optionId(voice.id)));
+    generate.className = "secundario";
+    const use = button("Usar en conversación", voice, () => onUse(optionId(voice.id)));
+    use.dataset.use = "";
     const actions = document.createElement("div");
     actions.className = "acciones";
     actions.append(
-      ...useButtons(voice, optionId(voice.id)),
+      generate,
+      use,
       button("Editar", voice, () => openEditor(voice.id)),
       button("Borrar", voice, () => confirmDelete(li, voice)),
     );
@@ -438,6 +509,7 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
         return `«${voice.name}» está borrada.`;
       });
     });
+    confirm.className = "secundario";
     actions.replaceChildren(question, cancel, confirm);
     cancel.focus();
   }
@@ -455,13 +527,11 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
     if (speechCreate.disabled) return;
     const id = speechVoice.value;
     const voice = speechVoice.selectedOptions[0].text;
-    const working = stock.some((o) => o.id === id)
-      ? "Generando el audio… Un texto largo puede tardar medio minuto."
-      : "Generando el audio… Un texto corto tarda unos 10 segundos; uno largo, hasta un minuto.";
+    const expected = expectedSeconds();
     const text = speechText.value.trim();
     onBusy(true);
-    void run(speechMessage, working, async () => {
-      const blob = await generateSpeech(id, text, speechLanguage.value);
+    void run(speechMessage, "Generando el audio…", async () => {
+      const blob = await withProgress(id, expected, () => generateSpeech(id, text, speechLanguage.value));
       const item = result(voice, text, blob);
       results.prepend(item);
       results.hidden = false;
@@ -489,7 +559,7 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
     download.textContent = "Descargar";
     const remove = document.createElement("button");
     remove.type = "button";
-    remove.className = "secundario";
+    remove.className = "contorno";
     remove.textContent = "Quitar";
     remove.addEventListener("click", () => {
       sound.pause();
@@ -520,7 +590,6 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
     /** Modelos de clonación y TTS del catálogo; se conserva lo elegido. */
     setCatalog(next: CloningModel[], tts: ModelInfo[]) {
       stock = catalogVoices(tts);
-      catalogList.replaceChildren(...stock.map(stockCard));
       fillSpeechVoices();
       render();
       if (JSON.stringify(next) === JSON.stringify(models)) return; // no cerrar lo que esté editando

@@ -52,7 +52,7 @@ def test_create_list_update_delete(client, voices_dir):
     response = create(client)
     assert response.status_code == 201
     voice = response.json()
-    assert voice.keys() == {"id", "name", "transcript", "duration_seconds", "created_at", "model"}
+    assert voice.keys() == {"id", "name", "transcript", "duration_seconds", "created_at", "model", "clips"}
     assert voice["model"] == voices.DEFAULT_CLONING_MODEL
     assert client.get("/voices").json() == [voice]
 
@@ -78,6 +78,22 @@ def test_rejections_say_what_to_fix(client, kwargs, status, message):
     assert response.status_code == status
     assert message in response.json()["detail"]["message"]
     assert client.get("/voices").json() == []
+
+
+def test_several_clips(client, monkeypatch):
+    def post(texts, count=2):
+        files = [("audio", (f"{i}.wav", wav())) for i in range(count)]
+        return client.post(
+            "/voices", data={"name": "Mi voz", "consent": "true", "transcript": texts}, files=files
+        )
+
+    monkeypatch.setattr(voices, "transcribe", lambda data: "Reconocido.")
+    voice = post(["Uno.", "Dos."]).json()
+    assert (voice["transcript"], voice["clips"], voice["duration_seconds"]) == ("Uno. Dos.", 2, 12.0)
+    assert post(["Uno.", ""]).json()["transcript"] == "Uno. Reconocido."
+    assert post([]).json()["transcript"] == "Reconocido. Reconocido."
+    assert post(["Uno."]).status_code == 422
+    assert post([], count=11).status_code == 422
 
 
 def test_model_of_each_voice(client, ready, monkeypatch, voices_dir):

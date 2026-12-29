@@ -16,10 +16,10 @@ El único texto para grabar no tiene números y siempre da el mismo tipo de frag
 | Explicación tranquila | Ritmo pausado, con medidas y tiempos |
 
 - La transcripción se rellena con el texto leído, sin tocar lo que haya escrito el usuario.
-- Tras crear una voz queda elegido el texto siguiente, para grabar otro fragmento. Cada fragmento crea una voz.
+- Al terminar una grabación queda elegido el texto siguiente, para grabar otro fragmento.
 - Si la grabación se corta a los 30 segundos, se pide ajustar la transcripción.
 
-Fuera de alcance: unir varios fragmentos en una sola voz. El modelo recibe uno, de 30 segundos como máximo.
+Fuera de alcance: unir varios fragmentos en una sola voz, que es el cambio `add-multi-clip-cloning`.
 
 ## Capabilities
 

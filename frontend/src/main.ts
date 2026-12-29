@@ -1,3 +1,4 @@
+import { fadeOldest } from "./fade";
 import { type BotOutputData, PipecatClient } from "@pipecat-ai/client-js";
 import { SmallWebRTCTransport, WavMediaManager } from "@pipecat-ai/small-webrtc-transport";
 import {
@@ -513,9 +514,12 @@ function addTurn(turn: TurnMetrics) {
   if (goal === "incomplete") row.className = "tenue";
   const number = document.createElement("th");
   number.scope = "row";
+  number.role = "rowheader";
+  row.role = "row";
   number.textContent = String(turn.turn);
   const cells = MEASURES.map((m) => {
     const td = document.createElement("td");
+    td.role = "cell";
     if (m !== "total_ms") {
       td.textContent = formatMs(turn[m]);
       return td;
@@ -534,7 +538,7 @@ function addTurn(turn: TurnMetrics) {
   });
   row.append(number, ...cells);
   row.title = `${turn.language} · ${turn.models.stt} · ${turn.models.llm} · ${turn.models.tts}`;
-  ui.turns.append(row);
+  ui.turns.prepend(row); // el más reciente arriba, como en las tareas
   renderSummary();
 }
 
@@ -714,6 +718,10 @@ ui.mic.addEventListener("click", () => {
 
 // ------------------------------------------------------------------ módulos
 
+fadeOldest(ui.transcript, "top");
+fadeOldest(ui.tasks, "bottom");
+fadeOldest(ui.turns, "bottom");
+
 const cloning = initCloning({
   unavailable: (id) => {
     const option = catalog?.tts.find((o) => o.id === id);
@@ -721,11 +729,6 @@ const cloning = initCloning({
   },
   onChange: reloadVoices,
   onUse: (id) => {
-    const languages = catalog?.tts.find((o) => o.id === id)?.languages ?? [];
-    if (languages.length && !languages.includes(ui.language.value)) {
-      ui.language.value = languages[0]; // la voz inglesa de Piper no habla español
-      applyLanguage(ui.language.value);
-    }
     ui.selects.tts.value = id;
     renderInfo("tts");
     updateToggle();

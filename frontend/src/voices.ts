@@ -10,10 +10,16 @@ export interface Voice {
   created_at: string;
   /** Id del modelo que la clona. */
   model: string;
+  /** Cuántos audios la forman. */
+  clips: number;
 }
 
 export const MIN_SECS = 5;
 export const MAX_SECS = 30;
+/** Todos los audios de una voz juntos, como en el backend. */
+export const MAX_TOTAL_SECS = 50;
+/** Al parar a los 30 s pueden entrar unas décimas de más; el backend también las admite. */
+const MARGIN_SECS = 0.5;
 /** Igual que en el backend: evita subir un archivo que va a rechazar. */
 export const MAX_BYTES = 20 * 1024 * 1024;
 
@@ -51,9 +57,6 @@ export const READING_TEXTS: { name: string; text: string }[] = [
       "aparezca la espuma. Sírvelo enseguida, muy caliente, y acompáñalo con pan dulce.",
   },
 ];
-
-/** Si el texto es uno de los propuestos y no algo que escribió el usuario. */
-export const isReadingText = (text: string): boolean => READING_TEXTS.some((r) => r.text === text);
 
 /** Sin procesar: la supresión de ruido y la ganancia automática alteran el timbre. */
 export const RECORDING_CONSTRAINTS: MediaStreamConstraints = {
@@ -102,29 +105,65 @@ export const optionId = (voiceId: string) => `${CLONED}${voiceId}`;
 /** Los TTS de serie; las voces clonadas también son opciones del catálogo. */
 export const catalogVoices = (tts: ModelInfo[]): ModelInfo[] => tts.filter((o) => !o.id.startsWith(CLONED));
 
-const LANGUAGE_NAMES: Record<string, string> = { es: "español", en: "inglés" };
-
-/** «Español e inglés» */
-export function languagesLabel(languages: string[]): string {
-  const text = new Intl.ListFormat("es").format(languages.map((l) => LANGUAGE_NAMES[l] ?? l));
-  return text.charAt(0).toUpperCase() + text.slice(1);
+/** Una grabación o un archivo para clonar. */
+export interface Clip {
+  title: string;
+  audio: Blob;
+  transcript: string;
+  /** null si el navegador no sabe leer el archivo: decide el backend. */
+  seconds: number | null;
 }
 
 export interface Draft {
   name: string;
-  transcript: string;
   consent: boolean;
-  audio: Blob | null;
+  /** Los elegidos, en orden. */
+  clips: Clip[];
   model: string;
 }
 
+/** Por qué un audio no sirve, o null. */
+export function clipProblem({ audio, seconds }: Clip): string | null {
+  if (audio.size > MAX_BYTES) return "Es demasiado grande: máximo 20 MB";
+  if (seconds === null) return null;
+  if (seconds < MIN_SECS) return `Es demasiado corto: mínimo ${MIN_SECS} segundos`;
+  if (seconds > MAX_SECS + MARGIN_SECS) return `Es demasiado largo: máximo ${MAX_SECS} segundos`;
+  return null;
+}
+
+export const totalSeconds = (clips: Clip[]): number => clips.reduce((sum, c) => sum + (c.seconds ?? 0), 0);
+
+export const fits = (clips: Clip[]): boolean => totalSeconds(clips) <= MAX_TOTAL_SECS + MARGIN_SECS;
+
+/** «2 de 3 elegidos · 46 s de 50 s» */
+export const clipsSummary = (chosen: Clip[], count: number): string =>
+  `${chosen.length} de ${count} ${count === 1 ? "elegido" : "elegidos"} · ` +
+  `${Math.round(totalSeconds(chosen))} s de ${MAX_TOTAL_SECS} s`;
+
 /** Qué falta para poder crear la voz, o null si está completa. */
-export function draftProblem(draft: Draft): string | null {
-  if (!draft.audio) return "Graba o sube un fragmento";
-  if (draft.audio.size > MAX_BYTES) return "El archivo es demasiado grande: máximo 20 MB";
+export function draftProblem(draft: Draft, count = draft.clips.length): string | null {
+  if (count === 0) return "Graba o sube un audio";
+  if (draft.clips.length === 0) return "Elige al menos un audio";
+  const bad = draft.clips.find(clipProblem);
+  if (bad) return `${bad.title}: ${clipProblem(bad)!.replace("Es", "es")}`;
+  if (!fits(draft.clips)) return `Los audios elegidos superan los ${MAX_TOTAL_SECS} segundos: quita alguno`;
   if (!draft.name.trim()) return "Ponle un nombre a la voz";
   if (!draft.consent) return "Confirma que es tu voz o que tienes permiso";
   return null;
+}
+
+/** El backend numera los audios que recibe; aquí se conocen por su título. */
+export const nameClip = (message: string, clips: Clip[]): string =>
+  message.replace(/^Audio (\d+)(?=:)/, (text, n) => clips[Number(n) - 1]?.title ?? text);
+
+/** Duración real; la cabecera de lo que graba el navegador no la trae. */
+export async function readSeconds(audio: Blob): Promise<number | null> {
+  if (audio.size > MAX_BYTES) return null;
+  try {
+    return (await new OfflineAudioContext(1, 1, 24000).decodeAudioData(await audio.arrayBuffer())).duration;
+  } catch {
+    return null;
+  }
 }
 
 /** Máximo de caracteres que admite el backend al generar audio. */
@@ -172,7 +211,8 @@ export function modelInfo(models: CloningModel[], id: string): { text: string; p
 }
 
 export function voiceDetail(voice: Voice): string {
-  return `${voice.duration_seconds.toFixed(1).replace(".", ",")} s · «${voice.transcript}»`;
+  const clips = voice.clips > 1 ? ` · ${voice.clips} audios` : "";
+  return `${voice.duration_seconds.toFixed(1).replace(".", ",")} s${clips} · «${voice.transcript}»`;
 }
 
 export function micErrorMessage(err: unknown): string {
@@ -207,9 +247,11 @@ export const listVoices = async (): Promise<Voice[]> => (await request("/voices"
 
 export async function createVoice(draft: Draft): Promise<Voice> {
   const form = new FormData();
-  form.append("audio", draft.audio!);
   form.append("name", draft.name);
-  form.append("transcript", draft.transcript);
+  for (const clip of draft.clips) {
+    form.append("audio", clip.audio);
+    form.append("transcript", clip.transcript);
+  }
   form.append("consent", String(draft.consent));
   if (draft.model) form.append("model", draft.model); // vacío: el modelo por defecto
   return (await request("/voices", { method: "POST", body: form })).json();

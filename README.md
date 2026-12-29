@@ -63,7 +63,7 @@ Pide, por ejemplo, «Analiza el ausentismo por departamento y hazme un gráfico�
 
 El módulo **Clonación** de la barra lateral funciona aparte de la conversación:
 
-- **Clonar una voz:** graba unos 15 segundos leyendo el texto propuesto, o sube un audio.
+- **Clonar una voz:** graba uno o varios textos propuestos, o sube audios, y elige con cuáles crear la voz (hasta 50 segundos en total).
 - **Biblioteca de voces:** escucha el original, edita, borra o usa la voz en la conversación.
 - **Generar audio:** escribe un texto, en español o inglés, y descarga el resultado en WAV.
 

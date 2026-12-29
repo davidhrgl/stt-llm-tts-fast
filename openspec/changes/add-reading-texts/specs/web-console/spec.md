@@ -13,7 +13,7 @@
 
 #### Scenario: Grabar varios fragmentos
 
-- **WHEN** el usuario crea una voz
+- **WHEN** el usuario termina una grabación
 - **THEN** queda elegido el texto siguiente para grabar otro fragmento
 
 #### Scenario: Grabación cortada

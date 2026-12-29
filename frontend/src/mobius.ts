@@ -1,7 +1,7 @@
 // Banda de Möbius (WebGL2) vista a través de un cristal acanalado.
 // Portada de design/stitch/mobius.js (maqueta v4): mismos shaders y geometría.
 
-import type { Voice } from "./voice-level";
+import { CALM, type Reading } from "./voice-level";
 
 const VS = `#version 300 es
   precision highp float; precision highp int;
@@ -43,7 +43,7 @@ const VS = `#version 300 es
 const FS = `#version 300 es
   precision highp float; precision highp int;
   in vec3 P; in vec4 A; out vec4 o;
-  uniform float t, w, claro; uniform int kind;
+  uniform float t, w, claro, verde; uniform int kind;
   vec3 LIME, VIO, COB, ICE;                 // en modo claro, tonos algo más hondos para que se distingan sobre blanco
   vec3 ramp(float x) {
     x = fract(x) * 4.; float f = smoothstep(0., 1., fract(x));
@@ -52,6 +52,8 @@ const FS = `#version 300 es
   void main() {
     LIME = mix(vec3(.655, 1., .514), vec3(.55, .92, .47), claro); VIO = mix(vec3(.616, .482, 1.), vec3(.69, .59, 1.), claro);
     COB = mix(vec3(.18, .36, .86), vec3(.42, .55, .95), claro); ICE = vec3(.933, .949, 1.);
+    VIO = mix(VIO, mix(vec3(.50, .96, .40), vec3(.47, .88, .40), claro), verde);          // habla el usuario: todo en verdes
+    COB = mix(COB, mix(vec3(.24, .78, .32), vec3(.33, .77, .38), claro), verde);
     vec3 n = normalize(cross(dFdx(P), dFdy(P))); if (n.z < 0.) n = -n;
     float u = A.x / 6.2831853, f = 1. - n.z, spec = pow(max(dot(n, normalize(vec3(-.35, .75, .55))), 0.), 14.);
     vec3 c; float al;
@@ -177,7 +179,7 @@ function spikes(add: Add) {
   }
 }
 
-type Draw = (seconds: number, voice: Voice, light: boolean) => void;
+type Draw = (seconds: number, voice: Reading, light: boolean) => void;
 
 function createDraw(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext): Draw {
   const scene = program(gl, VS, FS), glass = program(gl, VQ, FQ);
@@ -234,6 +236,7 @@ function createDraw(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext): Draw
     gl.uniform1f(scene.at("t"), t);
     gl.uniform1f(scene.at("claro"), claro);
     gl.uniform1f(scene.at("level"), level);
+    gl.uniform1f(scene.at("verde"), voice.green);
     gl.uniform2f(scene.at("scale"), (2 * S) / W, (2 * S) / H);
     gl.uniform1f(scene.at("cy"), 0.12);
     for (const [kind, weight] of [[2, high], [1, mid], [0, low]]) {
@@ -262,25 +265,34 @@ function createDraw(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext): Draw
 }
 
 /** Dibuja la banda en el lienzo. Sin WebGL2 no hace nada y la página sigue igual. */
-export function startMobius(canvas: HTMLCanvasElement, voice: (now: number) => Voice) {
+export function startMobius(canvas: HTMLCanvasElement, voice: (now: number) => Reading) {
   const gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false });
   if (!gl) return;
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   let draw: Draw | null = null;
   let frame = 0;
+  let painted = "";
 
   const isLight = () => document.documentElement.dataset.tema === "claro";
-  const drawStill = () => {
-    if (still.matches) draw?.(1, { pitch: 0, level: 0.15 }, isLight());
+  /** Con movimiento reducido la banda no se mueve, pero se pone verde igual. */
+  const drawStill = (green: number) => {
+    draw?.(1, { ...CALM, green }, isLight());
   };
   const loop = (now: number) => {
-    draw?.(now / 1000, voice(now), isLight());
+    const reading = voice(now);
+    if (still.matches) {
+      const next = reading.green.toFixed(2);
+      if (next !== painted) drawStill(reading.green);
+      painted = next;
+    } else {
+      draw?.(now / 1000, reading, isLight());
+    }
     frame = requestAnimationFrame(loop); // el navegador lo pausa con la pestaña oculta
   };
   const run = () => {
     cancelAnimationFrame(frame);
-    if (still.matches) drawStill();
-    else frame = requestAnimationFrame(loop);
+    painted = "";
+    frame = requestAnimationFrame(loop);
   };
   const build = () => {
     try {
@@ -298,7 +310,7 @@ export function startMobius(canvas: HTMLCanvasElement, voice: (now: number) => V
   });
   canvas.addEventListener("webglcontextrestored", build);
   still.addEventListener("change", run);
-  new ResizeObserver(drawStill).observe(canvas);
-  new MutationObserver(drawStill).observe(document.documentElement, { attributeFilter: ["data-tema"] });
+  new ResizeObserver(() => (painted = "")).observe(canvas);
+  new MutationObserver(() => (painted = "")).observe(document.documentElement, { attributeFilter: ["data-tema"] });
   build();
 }

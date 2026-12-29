@@ -100,14 +100,15 @@
         <p id="latency-live" class="solo-lector" role="status"></p>
         <p class="leyenda"><span><i class="barra-meta"></i>En objetivo</span><span><i class="barra-sobre"></i>Sobre objetivo</span><span><i class="linea-objetivo"></i>Tiempo objetivo</span></p>
         <p id="latency-empty" class="nota">Cada turno de la conversación añade una barra en cada gráfica.</p>
-        <div class="desliza" tabindex="0" role="group" aria-labelledby="t-turnos">
-          <table>
-            <thead>
-              <tr><th>#</th><th>Fin de turno</th><th>STT</th><th>LLM 1er token</th><th>TTS 1er audio</th><th>Total</th></tr>
+        <div class="desliza">
+          <!-- Los roles se repiten porque `display: grid` se los quita a la tabla en algún navegador. -->
+          <table role="table" aria-labelledby="t-turnos">
+            <thead role="rowgroup">
+              <tr role="row"><th role="columnheader">#</th><th role="columnheader">Fin de turno</th><th role="columnheader">STT</th><th role="columnheader">LLM 1er token</th><th role="columnheader">TTS 1er audio</th><th role="columnheader">Total</th></tr>
             </thead>
-            <tbody id="turns"></tbody>
-            <tfoot>
-              <tr id="summary"><th scope="row">Mediana (0)</th><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td></tr>
+            <tbody id="turns" role="rowgroup" tabindex="0"></tbody>
+            <tfoot role="rowgroup">
+              <tr id="summary" role="row"><th scope="row" role="rowheader">Mediana (0)</th><td role="cell">–</td><td role="cell">–</td><td role="cell">–</td><td role="cell">–</td><td role="cell">–</td></tr>
             </tfoot>
           </table>
         </div>
@@ -126,7 +127,7 @@
       <main id="modulo-clonacion" class="clonacion" aria-labelledby="module-title" hidden>
         <section class="tarjeta clonar" aria-labelledby="t-clonar">
           <h2 id="t-clonar">Clonar una voz</h2>
-          <p class="nota">Con un fragmento de 5 a 30 segundos se crea una voz que habla español e inglés. El audio no sale de este equipo.</p>
+          <p class="nota">Graba o sube uno o varios audios de 5 a 30 segundos y elige con cuáles crear la voz, hasta 50 segundos en total. Habla español e inglés, y el audio no sale de este equipo.</p>
           <form id="clone-form">
             <label><span>Modelo de clonación</span><select id="clone-model" aria-describedby="clone-model-info" disabled><button type="button"><selectedcontent></selectedcontent></button></select><small id="clone-model-info"></small></label>
             <label><span>Texto para leer</span><select id="clone-reading-choice" aria-describedby="clone-reading"><button type="button"><selectedcontent></selectedcontent></button></select></label>
@@ -136,9 +137,13 @@
               <button id="clone-record" class="secundario" type="button">Grabar</button>
               <span id="clone-clock"></span>
             </div>
-            <label><span>O sube un archivo de audio</span><input id="clone-file" type="file" accept="audio/*,.m4a,.webm,.mp4" /></label>
-            <audio id="clone-player" aria-label="Tu fragmento" controls hidden></audio>
-            <label><span>Lo que dice el audio</span><textarea id="clone-transcript" rows="4" maxlength="1000" placeholder="Vacío: se transcribe solo y luego lo puedes corregir"></textarea></label>
+            <label><span>O sube archivos de audio</span><input id="clone-file" type="file" multiple accept="audio/*,.m4a,.webm,.mp4" /></label>
+            <fieldset id="clone-clips-box" hidden>
+              <legend>Audios para tu voz</legend>
+              <small id="clone-total"></small>
+              <ul id="clone-clips" class="lista"></ul>
+              <small>Los que no uses se pierden al recargar la página.</small>
+            </fieldset>
             <label><span>Nombre</span><input id="clone-name" type="text" maxlength="40" autocomplete="off" /></label>
             <label class="casilla"><input id="clone-consent" type="checkbox" /><span>Es mi voz o tengo permiso de su dueño para clonarla</span></label>
             <div class="acciones">
@@ -165,17 +170,18 @@
             </div>
           </form>
           <p id="speech-message" class="mensaje" role="status"></p>
+          <div id="speech-progress" class="progreso" hidden>
+            <progress id="speech-bar" max="100" value="0" aria-label="Progreso aproximado"></progress>
+            <small id="speech-left"></small>
+          </div>
           <ul id="speech-results" class="lista" aria-label="Audios generados" hidden></ul>
         </section>
 
         <section class="tarjeta biblioteca" aria-labelledby="t-biblioteca">
           <h2 id="t-biblioteca">Biblioteca de voces</h2>
-          <h3 id="t-tus-voces">Tus voces</h3>
           <p id="library-empty" class="nota">Aún no has clonado ninguna voz. Graba o sube un fragmento en «Clonar una voz» para crear la primera.</p>
           <p id="library-message" class="mensaje" role="status"></p>
-          <ul id="library-list" class="lista" aria-labelledby="t-tus-voces" hidden></ul>
-          <h3 id="t-catalogo">Voces del catálogo</h3>
-          <ul id="catalog-list" class="lista" aria-labelledby="t-catalogo"></ul>
+          <ul id="library-list" class="lista" aria-labelledby="t-biblioteca" hidden></ul>
         </section>
       </main>
     </div>

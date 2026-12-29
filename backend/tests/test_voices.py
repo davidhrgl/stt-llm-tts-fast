@@ -18,7 +18,7 @@ def wav(seconds=6, level=0.2):
 
 
 def create(data=None, transcript="Hola a todos.", name="Mi voz", consent=True):
-    return voices.create_voice(name, data or wav(), transcript, consent=consent)
+    return voices.create_voice(name, [(data or wav(), transcript)], consent=consent)
 
 
 def encode(container, codec, rate):
@@ -67,7 +67,7 @@ def test_browser_and_file_formats(container, codec, rate):
 )
 def test_bad_audio_is_rejected_and_nothing_is_saved(voices_dir, data, message):
     with pytest.raises(VoiceError, match=message):
-        voices.create_voice("Mi voz", data, "Hola.", consent=True)
+        voices.create_voice("Mi voz", [(data, "Hola.")], consent=True)
     assert not voices_dir.exists()
 
 
@@ -86,6 +86,25 @@ def test_transcribes_only_when_text_is_missing(monkeypatch):
     monkeypatch.setattr(voices, "transcribe", lambda data: "")
     with pytest.raises(VoiceError, match="ninguna palabra"):
         create(transcript="")
+
+
+def test_several_clips_become_one_voice(monkeypatch):
+    monkeypatch.setattr(voices, "transcribe", lambda data: "Dos.")
+    clips = [(wav(6, 0.1), "Uno."), (wav(7, 0.3), " "), (wav(8), "Tres.")]
+    voice = voices.create_voice("Mi voz", clips, consent=True)
+    assert (voice.transcript, voice.duration_seconds, voice.clips) == ("Uno. Dos. Tres.", 21.0, 3)
+    samples = voices.read_wav(voice.reference)
+    assert len(samples) == int(21.6 * SAMPLE_RATE)  # con una pausa entre audios
+    assert np.abs(samples[: 6 * SAMPLE_RATE]).max() == pytest.approx(0.1, abs=0.01)
+    assert np.abs(samples[7 * SAMPLE_RATE : 13 * SAMPLE_RATE]).max() == pytest.approx(0.3, abs=0.01)
+
+
+def test_says_which_clip_is_wrong(voices_dir):
+    with pytest.raises(VoiceError, match="Audio 2: .*mínimo 5"):
+        voices.create_voice("Mi voz", [(wav(), "a"), (wav(3), "b"), (wav(), "c")], consent=True)
+    with pytest.raises(VoiceError, match="suman 56 s: el máximo es 50"):
+        voices.create_voice("Mi voz", [(wav(28), "a"), (wav(28), "b")], consent=True)
+    assert not voices_dir.exists()
 
 
 def test_update_and_delete(voices_dir):

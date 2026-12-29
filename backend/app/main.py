@@ -150,20 +150,27 @@ async def get_voices():
 
 @app.post("/voices", status_code=201)
 async def post_voice(
-    audio: UploadFile = File(...),
+    audio: list[UploadFile] = File(...),
     name: str = Form(""),
-    transcript: str = Form(""),
+    transcript: list[str] = Form([]),
     consent: bool = Form(False),
     model: str = Form(voices.DEFAULT_CLONING_MODEL),
 ):
-    """Crea una voz a partir de un fragmento; sin `transcript`, la obtiene con Whisper."""
+    """Crea una voz con uno o varios audios; el texto que falte se obtiene con Whisper."""
     _check_cloning_model(model)
-    data = await audio.read(voices.MAX_BYTES + 1)
-    if len(data) > voices.MAX_BYTES:
-        raise _error(413, f"El archivo es demasiado grande: máximo {voices.MAX_BYTES >> 20} MB")
+    if len(audio) * voices.MIN_SECS > voices.MAX_TOTAL_SECS:
+        raise _error(422, "Son demasiados audios")
+    if transcript and len(transcript) != len(audio):
+        raise _error(422, "Cada audio necesita su transcripción, aunque esté vacía")
+    clips = []
+    for file, text in zip(audio, transcript or [""] * len(audio), strict=True):
+        data = await file.read(voices.MAX_BYTES + 1)
+        if len(data) > voices.MAX_BYTES:
+            raise _error(413, f"El archivo es demasiado grande: máximo {voices.MAX_BYTES >> 20} MB")
+        clips.append((data, text))
     try:
         voice = await asyncio.to_thread(
-            voices.create_voice, name, data, transcript, consent=consent, model=model
+            voices.create_voice, name, clips, consent=consent, model=model
         )
     except voices.VoiceError as err:
         raise _error(422, str(err)) from err

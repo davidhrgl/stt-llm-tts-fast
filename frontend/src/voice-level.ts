@@ -7,6 +7,12 @@ export interface Voice {
   level: number;
 }
 
+/** Lo que se dibuja en un fotograma. */
+export interface Reading extends Voice {
+  /** Cuánto verde lleva la banda, de 0 a 1: el usuario está hablando. */
+  green: number;
+}
+
 /** La banda en reposo: cinta lisa que apenas se mueve. */
 export const CALM: Voice = { pitch: 0, level: 0.15 };
 
@@ -23,6 +29,9 @@ export const ROOM_RMS = 0.03;
 const LOUD_RMS = 0.16;
 const ATTACK_MS = 60;
 const RELEASE_MS = 250;
+// El color va más despacio que la forma: no parpadea entre palabras.
+const GREEN_IN_MS = 150;
+const GREEN_OUT_MS = 500;
 
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 
@@ -60,6 +69,15 @@ export function pick(agent: Voice, user: Voice, agentSpeaking: boolean): Voice {
   return agentSpeaking || agent !== CALM ? agent : user;
 }
 
+/** Verde solo si el backend confirma que hablas, llega sonido y el agente no está hablando. */
+export const isUserHeard = (agent: Voice, user: Voice, agentSpeaking: boolean, userSpeaking: boolean): boolean =>
+  !agentSpeaking && agent === CALM && userSpeaking && user !== CALM;
+
+export function followGreen(from: number, heard: boolean, ms: number): number {
+  const to = heard ? 1 : 0;
+  return from + (to - from) * (1 - Math.exp(-ms / (heard ? GREEN_IN_MS : GREEN_OUT_MS)));
+}
+
 /** Un analizador por pista. No la reproduce: de eso se encarga el <audio> de la página. */
 class Source {
   private readonly node: MediaStreamAudioSourceNode;
@@ -95,6 +113,7 @@ export class VoiceMeter {
   private context: AudioContext | null = null;
   private sources: Partial<Record<Speaker, Source>> = {};
   private voice = CALM;
+  private green = 0;
   private last = 0;
 
   /** Llamar desde un gesto del usuario: si no, el navegador deja el contexto suspendido. */
@@ -119,15 +138,13 @@ export class VoiceMeter {
   }
 
   /** Valor para este fotograma. Sin voz, vuelve poco a poco a la calma. */
-  read(now: number): Voice {
-    const { agent, user } = this.sources;
-    const target = pick(
-      agent?.read(SILENCE_RMS) ?? CALM,
-      user?.read(this.userSpeaking ? SILENCE_RMS : ROOM_RMS) ?? CALM,
-      this.agentSpeaking,
-    );
-    this.voice = follow(this.voice, target, Math.min(100, now - this.last));
+  read(now: number): Reading {
+    const agent = this.sources.agent?.read(SILENCE_RMS) ?? CALM;
+    const user = this.sources.user?.read(this.userSpeaking ? SILENCE_RMS : ROOM_RMS) ?? CALM;
+    const ms = Math.min(100, now - this.last);
+    this.voice = follow(this.voice, pick(agent, user, this.agentSpeaking), ms);
+    this.green = followGreen(this.green, isUserHeard(agent, user, this.agentSpeaking, this.userSpeaking), ms);
     this.last = now;
-    return this.voice;
+    return { ...this.voice, green: this.green };
   }
 }

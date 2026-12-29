@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  type Clip,
   type Draft,
   MAX_BYTES,
+  clipsSummary,
+  nameClip,
   createVoice,
   deleteVoice,
   downloadName,
@@ -9,20 +12,21 @@ import {
   formatClock,
   listVoices,
   isDead,
-  isReadingText,
   READING_TEXTS,
   micErrorMessage,
   speechProblem,
   catalogVoices,
   generateSpeech,
-  languagesLabel,
   modelInfo,
   modelName,
   voiceDetail,
 } from "./voices";
 
+const clip = (changes: Partial<Clip> = {}): Clip => ({
+  title: "Grabación 1", audio: new Blob(["x"]), transcript: "", seconds: 20, ...changes,
+});
 const draft = (changes: Partial<Draft> = {}): Draft => ({
-  name: "Mi voz", transcript: "", consent: true, audio: new Blob(["x"]), model: "", ...changes,
+  name: "Mi voz", consent: true, clips: [clip()], model: "", ...changes,
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -30,10 +34,27 @@ afterEach(() => vi.unstubAllGlobals());
 describe("formulario", () => {
   it("solo se puede crear con audio, nombre y confirmación", () => {
     expect(draftProblem(draft())).toBeNull(); // la transcripción es opcional
-    expect(draftProblem(draft({ audio: null }))).toContain("Graba o sube");
+    expect(draftProblem(draft({ clips: [] }))).toContain("Graba o sube");
+    expect(draftProblem(draft({ clips: [] }), 2)).toContain("Elige al menos un audio");
     expect(draftProblem(draft({ name: "  " }))).toContain("nombre");
     expect(draftProblem(draft({ consent: false }))).toContain("permiso");
-    expect(draftProblem(draft({ audio: { size: MAX_BYTES + 1 } as Blob }))).toContain("20 MB");
+  });
+
+  it("dice qué audio no sirve y si entre todos se pasan", () => {
+    const problem = (...clips: Clip[]) => draftProblem(draft({ clips }));
+    expect(problem(clip({ audio: { size: MAX_BYTES + 1 } as Blob }))).toContain("20 MB");
+    expect(problem(clip(), clip({ title: "Grabación 2", seconds: 3 }))).toBe("Grabación 2: es demasiado corto: mínimo 5 segundos");
+    expect(problem(clip({ seconds: 31 }))).toContain("máximo 30");
+    expect(problem(clip({ seconds: 30.2 }), clip())).toBeNull(); // se detuvo sola a los 30
+    expect(problem(clip(), clip(), clip())).toContain("superan los 50");
+    expect(problem(clip({ seconds: null }))).toBeNull(); // lo mide el backend
+  });
+
+  it("resume lo elegido y nombra el audio que rechaza el backend", () => {
+    expect(clipsSummary([clip(), clip({ seconds: 25.6 })], 3)).toBe("2 de 3 elegidos · 46 s de 50 s");
+    const clips = [clip(), clip({ title: "Grabación 4" })];
+    expect(nameClip("Audio 2: Casi no se oye la voz", clips)).toBe("Grabación 4: Casi no se oye la voz");
+    expect(nameClip("Ponle un nombre", clips)).toBe("Ponle un nombre");
   });
 
   it("el cronómetro no pasa del límite", () => {
@@ -43,8 +64,9 @@ describe("formulario", () => {
   });
 
   it("describe una voz", () => {
-    const voice = { id: "a", name: "A", transcript: "Hola.", duration_seconds: 12, created_at: "", model: "m" };
+    const voice = { id: "a", name: "A", transcript: "Hola.", duration_seconds: 12, created_at: "", model: "m", clips: 1 };
     expect(voiceDetail(voice)).toBe("12,0 s · «Hola.»");
+    expect(voiceDetail({ ...voice, clips: 2 })).toBe("12,0 s · 2 audios · «Hola.»");
   });
 
   it("explica por qué no se puede grabar", () => {
@@ -81,12 +103,13 @@ describe("API", () => {
   it("envía el formulario completo", async () => {
     const fetch = vi.fn(async () => Response.json({ id: "a" }, { status: 201 }));
     vi.stubGlobal("fetch", fetch);
-    expect(await createVoice(draft({ transcript: "Hola." }))).toEqual({ id: "a" });
+    expect(await createVoice(draft({ clips: [clip({ transcript: "Hola." }), clip()] }))).toEqual({ id: "a" });
     const [path, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     const form = init.body as FormData;
     expect([path, init.method]).toEqual(["/voices", "POST"]);
-    expect([form.get("name"), form.get("transcript"), form.get("consent")]).toEqual(["Mi voz", "Hola.", "true"]);
-    expect(form.get("audio")).toBeInstanceOf(Blob);
+    expect([form.get("name"), form.get("consent")]).toEqual(["Mi voz", "true"]);
+    expect(form.getAll("transcript")).toEqual(["Hola.", ""]); // uno por audio, aunque esté vacío
+    expect(form.getAll("audio")).toHaveLength(2);
   });
 
   it("muestra el motivo del backend", async () => {
@@ -129,11 +152,6 @@ describe("voces del catálogo", () => {
     expect(catalogVoices(tts).map((o) => o.id)).toEqual(["piper-es"]);
   });
 
-  it("nombra sus idiomas", () => {
-    expect(languagesLabel(["es"])).toBe("Español");
-    expect(languagesLabel(["es", "en"])).toBe("Español e inglés");
-  });
-
   it("cada tipo de voz va a su dirección", async () => {
     const calls: [string, unknown][] = [];
     vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
@@ -156,10 +174,5 @@ describe("textos para leer", () => {
       expect(text.length).toBeLessThanOrEqual(310);
       expect(text).not.toMatch(/\d/);
     }
-  });
-
-  it("se distinguen de lo que escribe el usuario", () => {
-    expect(isReadingText(READING_TEXTS[1].text)).toBe(true);
-    expect(isReadingText(`${READING_TEXTS[1].text} Y algo más.`)).toBe(false);
   });
 });

@@ -52,9 +52,9 @@ El texto se escribe mientras se habla ([`src/dictation.ts`](src/dictation.ts)):
 La barra lateral tiene dos módulos: **Voz** (`#voz`), la conversación, y **Clonación** (`#clonacion`). Cambiar de uno a otro no corta la conversación, pero mientras dura no se puede generar audio.
 
 - **Modelo de clonación:** se elige al clonar y se cambia al editar la voz. Hoy solo está Qwen3-TTS 0.6B; los que se añadan al catálogo del backend aparecen solos.
-- **Clonar una voz:** graba leyendo uno de los cuatro textos propuestos (se para solo a los 30 s) o sube un archivo. Si dejas vacío el texto del audio, se transcribe solo y se abre para que lo corrijas. Pide un nombre y confirmar que tienes permiso.
-- **Generar audio:** con tus voces clonadas o con las del catálogo (Piper, Kokoro y Supertonic), hasta 1000 caracteres. Solo se pueden elegir los idiomas que habla la voz. Los resultados se escuchan y descargan en WAV; se pierden al recargar la página.
-- **Biblioteca de voces:** las tuyas y las del catálogo, que no se editan ni se borran. Todas tienen **Generar audio** y **Usar en conversación**. En las tuyas, además: el fragmento original, editar nombre y texto, y borrar. **Usar en conversación** abre «Voz» con esa voz como TTS y cambia el idioma si la voz no habla el elegido.
+- **Clonar una voz:** graba leyendo uno de los cuatro textos propuestos (se para solo a los 30 s) o sube archivos. Cada audio queda en una lista: puedes escucharlo, corregir su texto, eliminarlo y elegir si forma parte de la voz, hasta 50 segundos en total. La lista se conserva al crear la voz, para probar otra combinación, y se pierde al recargar. Si dejas vacío el texto de un audio, se transcribe solo y se abre para que lo corrijas. Pide un nombre y confirmar que tienes permiso.
+- **Generar audio:** con tus voces clonadas o con las del catálogo (Piper, Kokoro y Supertonic), hasta 1000 caracteres. Solo se pueden elegir los idiomas que habla la voz. Antes de generar se ve cuánto tardará y, mientras tanto, una barra con lo que falta. Es una estimación que se ajusta con cada audio ([`src/speech-progress.ts`](src/speech-progress.ts)). Los resultados se escuchan y descargan en WAV; se pierden al recargar la página.
+- **Biblioteca de voces:** las que has clonado. En cada una puedes escuchar el fragmento original, generar audio, usarla en la conversación, editarla y borrarla. **Usar en conversación** abre «Voz» con esa voz como TTS.
 
 El código está en [`src/cloning.ts`](src/cloning.ts) (pantalla), [`src/voices.ts`](src/voices.ts) (API y reglas) y [`src/modules.ts`](src/modules.ts) (navegación).
 
@@ -88,7 +88,7 @@ Las gráficas ([`src/latency-chart.ts`](src/latency-chart.ts)) añaden una barra
 | TTS 1er audio | 300 ms |
 | Total | 800 ms (fin de turno y STT ocurren a la vez) |
 
-Los objetivos están en `GOALS`, en [`src/catalog.ts`](src/catalog.ts). La tabla detalla cada turno y su última fila repite la mediana. Junto al total hay una etiqueta:
+Los objetivos están en `GOALS`, en [`src/catalog.ts`](src/catalog.ts). La tabla detalla cada turno, con el más reciente arriba. Al desplazarla, la cabecera y la mediana quedan fijas. Junto al total hay una etiqueta:
 
 | Etiqueta | Significado |
 |---|---|
@@ -98,11 +98,15 @@ Los objetivos están en `GOALS`, en [`src/catalog.ts`](src/catalog.ts). La tabla
 
 Las medidas están definidas en el README del backend.
 
+### Difuminado de lo antiguo
+
+En la conversación, las tareas y la tabla de latencia, lo más antiguo se desenfoca y se desvanece hacia su borde. Al desplazarte se ve nítido. La zona y la intensidad están al principio de [`src/fade.ts`](src/fade.ts).
+
 ### La banda
 
-Sigue a quien habla: al agente mientras suena y, si calla, a ti. El volumen le da fuerza y el tono cambia su forma (cinta lisa con los graves, costillas con los medios y púas con los agudos). Tu voz solo se mide, no se reproduce. Con el micrófono silenciado no se mueve. Atenuada significa que no hay sesión lista. El texto de arriba dice qué pasa: «Escuchando», «Agente hablando», «Micrófono silenciado»…
+Sigue a quien habla: al agente mientras suena y, si calla, a ti. El volumen le da fuerza y el tono cambia su forma (cinta lisa con los graves, costillas con los medios y púas con los agudos). Se pone verde mientras hablas; con el agente y en silencio conserva sus colores. Tu voz solo se mide, no se reproduce. Con el micrófono silenciado no se mueve. Atenuada significa que no hay sesión lista. El texto de arriba dice qué pasa: «Escuchando», «Agente hablando», «Micrófono silenciado»…
 
-Necesita WebGL2; sin él, el resto de la página funciona igual. Si el sistema pide reducir el movimiento, se dibuja quieta.
+Necesita WebGL2; sin él, el resto de la página funciona igual. Si el sistema pide reducir el movimiento, se dibuja quieta, aunque también se pone verde.
 
 ### Modo claro y oscuro
 
@@ -124,7 +128,7 @@ npm test
 npm run typecheck
 ```
 
-Las pruebas cubren la lógica sin DOM: catálogo, mediana y objetivos ([`src/catalog.ts`](src/catalog.ts)), dictado ([`src/dictation.ts`](src/dictation.ts)), gráficas de latencia ([`src/latency-chart.ts`](src/latency-chart.ts)), textos de estado y etiquetas ([`src/view.ts`](src/view.ts)), elección del modo ([`src/theme.ts`](src/theme.ts)), tareas ([`src/tasks.ts`](src/tasks.ts)), voces clonadas ([`src/voices.ts`](src/voices.ts)) y análisis de la voz ([`src/voice-level.ts`](src/voice-level.ts)).
+Las pruebas cubren la lógica sin DOM: catálogo, mediana y objetivos ([`src/catalog.ts`](src/catalog.ts)), dictado ([`src/dictation.ts`](src/dictation.ts)), gráficas de latencia ([`src/latency-chart.ts`](src/latency-chart.ts)), textos de estado y etiquetas ([`src/view.ts`](src/view.ts)), elección del modo ([`src/theme.ts`](src/theme.ts)), tareas ([`src/tasks.ts`](src/tasks.ts)), voces clonadas ([`src/voices.ts`](src/voices.ts)), análisis de la voz ([`src/voice-level.ts`](src/voice-level.ts)), difuminado ([`src/fade.ts`](src/fade.ts)) y tiempo estimado al generar audio ([`src/speech-progress.ts`](src/speech-progress.ts)).
 
 ## Coste de la banda
 

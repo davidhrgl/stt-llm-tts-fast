@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CALM, ROOM_RMS, type Voice, follow, measure, pick } from "./voice-level";
+import { CALM, ROOM_RMS, type Voice, follow, measure, pick, followGreen, isUserHeard } from "./voice-level";
 
 const RATE = 48_000;
 const BINS = 1024;
@@ -67,5 +67,24 @@ describe("de quién es la voz", () => {
   it("el ruido de la habitación no llega al umbral del micrófono", () => {
     expect(measure(tone(900), wave(0.02), RATE, ROOM_RMS)).toEqual(CALM);
     expect(measure(tone(900), wave(0.1), RATE, ROOM_RMS)).not.toEqual(CALM);
+  });
+});
+
+describe("verde al hablar", () => {
+  const loud = { pitch: 0.5, level: 0.8 };
+
+  it("solo si hablas, suena y el agente calla", () => {
+    expect(isUserHeard(CALM, loud, false, true)).toBe(true);
+    expect(isUserHeard(CALM, CALM, false, true)).toBe(false); // micrófono abierto en silencio
+    expect(isUserHeard(CALM, loud, false, false)).toBe(false); // ruido, no voz
+    expect(isUserHeard(loud, loud, true, true)).toBe(false);
+    expect(isUserHeard(loud, CALM, false, false)).toBe(false); // el final de lo que dice el agente
+  });
+
+  it("no parpadea entre palabras y acaba por irse", () => {
+    let green = followGreen(1, false, 120);
+    expect(green).toBeGreaterThan(0.75);
+    for (let i = 0; i < 40; i++) green = followGreen(green, false, 100);
+    expect(green).toBeLessThan(0.01);
   });
 });

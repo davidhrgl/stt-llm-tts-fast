@@ -2,12 +2,12 @@
 
 ## Why
 
-«Generar audio» y la biblioteca de «Clonación» solo ofrecen voces clonadas. Los TTS de «Voz» (Piper, Kokoro y Supertonic) ya están instalados y también sirven para convertir un texto en audio, sin tener que clonar nada.
+«Generar audio» solo ofrece voces clonadas. Los TTS de «Voz» (Piper, Kokoro y Supertonic) ya están instalados y también sirven para convertir un texto en audio, sin tener que clonar nada.
 
 ## What Changes
 
 - «Generar audio» permite elegir cualquier TTS del catálogo, además de las voces clonadas, en dos grupos.
-- La biblioteca muestra también las voces del catálogo, con su licencia y sus idiomas. Se pueden usar para generar audio o conversar, pero no editar ni borrar.
+- La biblioteca muestra solo las voces clonadas. Al principio incluía también las del catálogo; se quitaron a petición del usuario.
 - Nuevo `POST /speech`, que genera el audio con un TTS de serie.
 
 Fuera de alcance: añadir motores o voces nuevas, y elegir entre las distintas voces internas de Kokoro o Supertonic.
@@ -21,7 +21,7 @@ Ninguna.
 ### Modified Capabilities
 
 - `voice-cloning`: generar audio con un TTS de serie.
-- `web-console`: voces del catálogo en «Generar audio» y en la biblioteca.
+- `web-console`: voces del catálogo en «Generar audio».
 
 ## Impact
 
