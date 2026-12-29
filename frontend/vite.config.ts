@@ -14,6 +14,7 @@ export default defineConfig({
       "/session": target,
       "/charts": target,
       "/voices": target,
+      "/speech": target,
     },
   },
 });

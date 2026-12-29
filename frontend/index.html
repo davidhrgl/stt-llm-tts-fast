@@ -129,7 +129,8 @@
           <p class="nota">Con un fragmento de 5 a 30 segundos se crea una voz que habla español e inglés. El audio no sale de este equipo.</p>
           <form id="clone-form">
             <label><span>Modelo de clonación</span><select id="clone-model" aria-describedby="clone-model-info" disabled><button type="button"><selectedcontent></selectedcontent></button></select><small id="clone-model-info"></small></label>
-            <p>Lee este texto con tu tono normal, en un sitio silencioso:</p>
+            <label><span>Texto para leer</span><select id="clone-reading-choice" aria-describedby="clone-reading"><button type="button"><selectedcontent></selectedcontent></button></select></label>
+            <p>Léelo con tu tono normal, en un sitio silencioso:</p>
             <blockquote id="clone-reading"></blockquote>
             <div class="acciones">
               <button id="clone-record" class="secundario" type="button">Grabar</button>
@@ -156,7 +157,7 @@
               <label><span>Idioma</span><select id="speech-language"><button type="button"><selectedcontent></selectedcontent></button><option value="es">Español</option><option value="en">English</option></select></label>
             </div>
             <small id="speech-model"></small>
-            <label><span>Texto</span><textarea id="speech-text" rows="5" aria-describedby="speech-count" placeholder="Escribe lo que quieres que diga tu voz"></textarea></label>
+            <label><span>Texto</span><textarea id="speech-text" rows="5" aria-describedby="speech-count" placeholder="Escribe lo que quieres que diga la voz"></textarea></label>
             <div class="acciones">
               <button id="speech-create" class="primario" type="submit" aria-describedby="speech-missing" disabled>Generar audio</button>
               <small id="speech-missing"></small>
@@ -169,9 +170,12 @@
 
         <section class="tarjeta biblioteca" aria-labelledby="t-biblioteca">
           <h2 id="t-biblioteca">Biblioteca de voces</h2>
-          <p id="library-empty" class="nota">Aún no hay voces. Graba o sube un fragmento en «Clonar una voz» para crear la primera.</p>
+          <h3 id="t-tus-voces">Tus voces</h3>
+          <p id="library-empty" class="nota">Aún no has clonado ninguna voz. Graba o sube un fragmento en «Clonar una voz» para crear la primera.</p>
           <p id="library-message" class="mensaje" role="status"></p>
-          <ul id="library-list" class="lista" aria-labelledby="t-biblioteca" hidden></ul>
+          <ul id="library-list" class="lista" aria-labelledby="t-tus-voces" hidden></ul>
+          <h3 id="t-catalogo">Voces del catálogo</h3>
+          <ul id="catalog-list" class="lista" aria-labelledby="t-catalogo"></ul>
         </section>
       </main>
     </div>

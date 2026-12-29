@@ -73,6 +73,7 @@ CheckResult = tuple[bool, str | None]
 # Inferencia mínima con el servicio ya creado, para que el primer turno no pague
 # la carga perezosa ni la compilación de la primera llamada.
 WarmUp = Callable[[Any, str], Awaitable[None]]
+Speak = Callable[[Any, str], tuple[Any, int]]
 
 WARMUP_TEXT = {"es": "Hola.", "en": "Hello."}
 WARMUP_SILENCE_SECS = 0.5
@@ -89,6 +90,8 @@ class ModelOption:
     check: Callable[[], Awaitable[CheckResult]]
     create: Callable[[str], Any] = field(repr=False)  # idioma -> servicio de Pipecat
     warm_up: WarmUp | None = field(default=None, repr=False)
+    # Solo TTS de serie: (servicio, texto) -> muestras en [-1, 1] y su frecuencia. Bloqueante.
+    speak: Speak | None = field(default=None, repr=False)
     # Solo LLM: delega de forma fiable en subagentes (medido, ver README del backend).
     supports_tasks: bool = False
     # Solo STT: transcribe tan rápido que puede mostrar el texto mientras se habla.
@@ -364,6 +367,36 @@ async def supertonic_warm_up(service: Any, language: str) -> None:
     await asyncio.to_thread(service.synthesize_sync, WARMUP_TEXT[language])
 
 
+# ---------------------------------------------------------------- audio suelto
+# Para «Generar audio»: se usa el modelo que el servicio ya cargó, sin montar un pipeline.
+
+
+def piper_speak(service: Any, text: str):
+    import numpy as np
+
+    chunks = [c.audio_float_array for c in service._voice.synthesize(text)]
+    return np.concatenate(chunks), service._voice.config.sample_rate
+
+
+def kokoro_speak(service: Any, text: str):
+    return service._kokoro.create(
+        text, voice=service._settings.voice, lang=service._settings.language
+    )
+
+
+def supertonic_speak(service: Any, text: str):
+    import numpy as np
+
+    from app.tts_qwen3 import PIECE_PAUSE_SECS, split_text
+
+    rate = service._tts.sample_rate
+    parts = []
+    for piece in split_text(text):  # falla con ~1000 letras seguidas sin puntuación
+        pcm = np.frombuffer(service.synthesize_sync(piece), dtype="<i2")
+        parts += [pcm.astype(np.float32) / 32768, np.zeros(int(rate * PIECE_PAUSE_SECS))]
+    return np.concatenate(parts[:-1]), rate
+
+
 async def cloned_voice_warm_up(service: Any, language: str) -> None:
     await service.warm_up()
 
@@ -472,6 +505,7 @@ OPTIONS: list[ModelOption] = [
         check=piper_check("es_MX-claude-high"),
         create=piper_factory("es_MX-claude-high"),
         warm_up=piper_warm_up,
+        speak=piper_speak,
     ),
     ModelOption(
         id="piper-en",
@@ -483,6 +517,7 @@ OPTIONS: list[ModelOption] = [
         check=piper_check("en_US-amy-medium"),
         create=piper_factory("en_US-amy-medium"),
         warm_up=piper_warm_up,
+        speak=piper_speak,
     ),
 ]
 
@@ -536,6 +571,7 @@ OPTIONS += [
         check=local_files_check("kokoro_onnx", "Kokoro", [KOKORO_DIR / f for f in KOKORO_FILES]),
         create=kokoro_factory,
         warm_up=kokoro_warm_up,
+        speak=kokoro_speak,
     ),
     ModelOption(
         id="supertonic",
@@ -549,6 +585,7 @@ OPTIONS += [
         ),
         create=supertonic_factory,
         warm_up=supertonic_warm_up,
+        speak=supertonic_speak,
     ),
 ]
 

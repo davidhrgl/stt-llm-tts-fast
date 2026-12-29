@@ -7,6 +7,7 @@
 - GET, POST /voices y PATCH, DELETE /voices/{id}  voces clonadas.
 - GET   /voices/{id}/reference  WAV con el fragmento original.
 - POST  /voices/{id}/speech  WAV con un texto dicho por esa voz.
+- POST  /speech  lo mismo con un TTS de serie del catálogo.
 """
 
 import asyncio
@@ -15,6 +16,7 @@ from typing import Any
 
 from fastapi import Body, FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from loguru import logger
 
 from app import registry, voices
 
@@ -210,13 +212,7 @@ async def post_voice_speech(
     from app.session import SessionActiveError
 
     voice = _find_voice(voice_id)
-    if language not in {lang.id for lang in registry.LANGUAGES}:
-        raise _error(422, f"El idioma '{language}' no está disponible")
-    text = text.strip()
-    if not any(char.isalnum() for char in text):
-        raise _error(422, "Escribe el texto que quieres escuchar")
-    if len(text) > MAX_SPEECH_CHARS:
-        raise _error(422, f"El texto es demasiado largo: máximo {MAX_SPEECH_CHARS} caracteres")
+    text = _check_speech(text, language)
     available, reason = await registry.cloned_voice_check(voice)()
     if not available:
         raise _error(503, reason)
@@ -225,3 +221,41 @@ async def post_voice_speech(
     except SessionActiveError as err:
         raise _error(409, str(err)) from err
     return Response(wav, media_type="audio/wav", headers=WAV_HEADERS)
+
+
+@app.post("/speech")
+async def post_speech(
+    tts: str = Body(...), text: str = Body(...), language: str = Body(registry.DEFAULT_LANGUAGE)
+):
+    """Audio con un TTS de serie. Las voces clonadas usan `/voices/{id}/speech`."""
+    from app.session import SessionActiveError
+
+    option = next((o for o in registry.OPTIONS if o.category == "tts" and o.id == tts), None)
+    if option is None:
+        raise _error(404, f"No existe la voz '{tts}'")
+    text = _check_speech(text, language)
+    if language not in option.languages:
+        raise _error(422, f"La voz '{option.name}' no habla el idioma '{language}'")
+    available, reason = await option.check()
+    if not available:
+        raise _error(503, reason)
+    try:
+        wav = await get_sessions().speak_with_option(option, text, language)
+    except SessionActiveError as err:
+        raise _error(409, str(err)) from err
+    except Exception as err:
+        logger.exception(f"Falló la síntesis con {option.id}")
+        raise _error(500, "Esta voz no pudo decir el texto: cámbialo o elige otra voz") from err
+    return Response(wav, media_type="audio/wav", headers=WAV_HEADERS)
+
+
+def _check_speech(text: str, language: str) -> str:
+    """El texto limpio, o un 422 que dice qué corregir."""
+    if language not in {lang.id for lang in registry.LANGUAGES}:
+        raise _error(422, f"El idioma '{language}' no está disponible")
+    text = text.strip()
+    if not any(char.isalnum() for char in text):
+        raise _error(422, "Escribe el texto que quieres escuchar")
+    if len(text) > MAX_SPEECH_CHARS:
+        raise _error(422, f"El texto es demasiado largo: máximo {MAX_SPEECH_CHARS} caracteres")
+    return text

@@ -43,7 +43,6 @@ import {
   voiceNotice,
 } from "./view";
 import { VoiceMeter } from "./voice-level";
-import { optionId } from "./voices";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -194,7 +193,7 @@ async function loadCatalog() {
     catalog = (await response.json()) as Catalog;
   } catch (err) {
     catalog = null;
-    cloning.setModels([]);
+    cloning.setCatalog([], []);
     showError(`No se pudo cargar el catálogo del backend (${String(err)}). ¿Está en marcha la API?`);
     setStatus("error");
     return;
@@ -206,7 +205,7 @@ async function loadCatalog() {
   );
   ui.language.value = defaultLanguage(catalog);
   applyLanguage(ui.language.value);
-  cloning.setModels(catalog.cloning);
+  cloning.setCatalog(catalog.cloning, catalog.tts);
   setStatus("disconnected"); // también pone al día el módulo de clonación
 }
 
@@ -215,7 +214,7 @@ async function reloadVoices() {
   const response = await fetch("/models");
   if (!response.ok) throw new Error(`No se pudo actualizar el catálogo (HTTP ${response.status})`);
   catalog = (await response.json()) as Catalog;
-  cloning.setModels(catalog.cloning);
+  cloning.setCatalog(catalog.cloning, catalog.tts);
   const options = optionsFor(catalog, "tts", ui.language.value);
   const chosen = ui.selects.tts.value;
   const usable = options.some((o) => o.id === chosen && !o.disabled);
@@ -717,12 +716,17 @@ ui.mic.addEventListener("click", () => {
 
 const cloning = initCloning({
   unavailable: (id) => {
-    const option = catalog?.tts.find((o) => o.id === optionId(id));
+    const option = catalog?.tts.find((o) => o.id === id);
     return option && !option.available ? option.reason : null;
   },
   onChange: reloadVoices,
   onUse: (id) => {
-    ui.selects.tts.value = optionId(id);
+    const languages = catalog?.tts.find((o) => o.id === id)?.languages ?? [];
+    if (languages.length && !languages.includes(ui.language.value)) {
+      ui.language.value = languages[0]; // la voz inglesa de Piper no habla español
+      applyLanguage(ui.language.value);
+    }
+    ui.selects.tts.value = id;
     renderInfo("tts");
     updateToggle();
     location.hash = "#voz";

@@ -9,8 +9,13 @@ import {
   formatClock,
   listVoices,
   isDead,
+  isReadingText,
+  READING_TEXTS,
   micErrorMessage,
   speechProblem,
+  catalogVoices,
+  generateSpeech,
+  languagesLabel,
   modelInfo,
   modelName,
   voiceDetail,
@@ -54,7 +59,7 @@ describe("generar audio", () => {
 
   it("dice qué falta", () => {
     expect(speechProblem(ready)).toBeNull();
-    expect(speechProblem({ ...ready, voice: "" })).toContain("clona una voz");
+    expect(speechProblem({ ...ready, voice: "" })).toContain("Elige una voz");
     expect(speechProblem({ ...ready, text: "  " })).toContain("Escribe");
     expect(speechProblem({ ...ready, inSession: true })).toContain("Termina la conversación");
     expect(speechProblem({ ...ready, unavailable: "falta el modelo" })).toContain("falta el modelo");
@@ -113,5 +118,48 @@ describe("modelo de clonación", () => {
   it("avisa de un modelo retirado", () => {
     expect(modelName([model], "m")).toBe("Modelo M");
     expect(modelName([model], "viejo")).toContain("ya no está");
+  });
+});
+
+describe("voces del catálogo", () => {
+  it("separa las de serie de las clonadas", () => {
+    const tts = ["piper-es", "voice-abc"].map((id) => ({
+      id, name: id, license: "", languages: ["es"], default_for: [], available: true, reason: null,
+    }));
+    expect(catalogVoices(tts).map((o) => o.id)).toEqual(["piper-es"]);
+  });
+
+  it("nombra sus idiomas", () => {
+    expect(languagesLabel(["es"])).toBe("Español");
+    expect(languagesLabel(["es", "en"])).toBe("Español e inglés");
+  });
+
+  it("cada tipo de voz va a su dirección", async () => {
+    const calls: [string, unknown][] = [];
+    vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
+      calls.push([path, JSON.parse(String(init.body))]);
+      return new Response("wav");
+    });
+    await generateSpeech("voice-abc", "Hola", "es");
+    await generateSpeech("kokoro", "Hola", "es");
+    expect(calls).toEqual([
+      ["/voices/abc/speech", { text: "Hola", language: "es" }],
+      ["/speech", { tts: "kokoro", text: "Hola", language: "es" }],
+    ]);
+  });
+});
+
+describe("textos para leer", () => {
+  it("caben en los 30 segundos y llevan los números en letras", () => {
+    for (const { text } of READING_TEXTS) {
+      expect(text.length).toBeGreaterThan(200);
+      expect(text.length).toBeLessThanOrEqual(310);
+      expect(text).not.toMatch(/\d/);
+    }
+  });
+
+  it("se distinguen de lo que escribe el usuario", () => {
+    expect(isReadingText(READING_TEXTS[1].text)).toBe(true);
+    expect(isReadingText(`${READING_TEXTS[1].text} Y algo más.`)).toBe(false);
   });
 });

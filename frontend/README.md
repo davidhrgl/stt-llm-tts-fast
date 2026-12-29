@@ -52,9 +52,9 @@ El texto se escribe mientras se habla ([`src/dictation.ts`](src/dictation.ts)):
 La barra lateral tiene dos módulos: **Voz** (`#voz`), la conversación, y **Clonación** (`#clonacion`). Cambiar de uno a otro no corta la conversación, pero mientras dura no se puede generar audio.
 
 - **Modelo de clonación:** se elige al clonar y se cambia al editar la voz. Hoy solo está Qwen3-TTS 0.6B; los que se añadan al catálogo del backend aparecen solos.
-- **Clonar una voz:** graba leyendo el texto propuesto (se para solo a los 30 s) o sube un archivo. Si dejas vacío el texto del audio, se transcribe solo y se abre para que lo corrijas. Pide un nombre y confirmar que tienes permiso.
-- **Generar audio:** hasta 1000 caracteres. Los resultados se escuchan y descargan en WAV; se pierden al recargar la página.
-- **Biblioteca de voces:** el fragmento original, editar nombre y texto, borrar, y **Usar en conversación**, que abre «Voz» con esa voz elegida como TTS.
+- **Clonar una voz:** graba leyendo uno de los cuatro textos propuestos (se para solo a los 30 s) o sube un archivo. Si dejas vacío el texto del audio, se transcribe solo y se abre para que lo corrijas. Pide un nombre y confirmar que tienes permiso.
+- **Generar audio:** con tus voces clonadas o con las del catálogo (Piper, Kokoro y Supertonic), hasta 1000 caracteres. Solo se pueden elegir los idiomas que habla la voz. Los resultados se escuchan y descargan en WAV; se pierden al recargar la página.
+- **Biblioteca de voces:** las tuyas y las del catálogo, que no se editan ni se borran. Todas tienen **Generar audio** y **Usar en conversación**. En las tuyas, además: el fragmento original, editar nombre y texto, y borrar. **Usar en conversación** abre «Voz» con esa voz como TTS y cambia el idioma si la voz no habla el elegido.
 
 El código está en [`src/cloning.ts`](src/cloning.ts) (pantalla), [`src/voices.ts`](src/voices.ts) (API y reglas) y [`src/modules.ts`](src/modules.ts) (navegación).
 

@@ -27,7 +27,7 @@ from app.echo import EchoFilter
 from app.ice import allow_loopback_candidates
 from app.metrics import TurnTimer, make_observer
 from app.pipeline import Services, build_pipeline, create_services, warm_up
-from app.registry import Selection, cloned_voice_model_path, voice_option_id
+from app.registry import ModelOption, Selection, cloned_voice_model_path, voice_option_id
 from app.stt_mlx import MLX_EXECUTOR, release_mlx_memory
 from app.subagent import ollama_chat
 from app.tasks import TaskManager
@@ -127,6 +127,17 @@ class SessionManager:
             finally:
                 await asyncio.to_thread(release_mlx_memory)
             return await asyncio.to_thread(wav_bytes, samples)
+
+    async def speak_with_option(self, option: ModelOption, text: str, language: str) -> bytes:
+        """Como `speak_with_voice`, con un TTS de serie (Piper, Kokoro, Supertonic)."""
+
+        def work() -> bytes:  # carga el modelo, dice el texto y lo suelta
+            return wav_bytes(*option.speak(option.create(language), text))
+
+        async with self._lock:
+            if self._active is not None:
+                raise SessionActiveError("Termina la conversación para generar audio")
+            return await asyncio.to_thread(work)
 
     async def delete_voice(self, voice_id: str) -> None:
         async with self._lock:

@@ -1,6 +1,6 @@
 // Voces clonadas: llamadas a la API y lógica del formulario, sin DOM para poder probarla.
 
-import type { CloningModel } from "./catalog";
+import type { CloningModel, ModelInfo } from "./catalog";
 
 export interface Voice {
   id: string;
@@ -17,11 +17,43 @@ export const MAX_SECS = 30;
 /** Igual que en el backend: evita subir un archivo que va a rechazar. */
 export const MAX_BYTES = 20 * 1024 * 1024;
 
-/** Texto para leer al grabar: unos 15 segundos con pausas y entonación variada. */
-export const READING_TEXT =
-  "Hoy salí a caminar temprano porque quería ver el amanecer. El aire estaba fresco y las calles, " +
-  "todavía vacías. ¿Sabes qué fue lo mejor? Al volver preparé café, abrí la ventana y me senté a " +
-  "leer un rato, sin ninguna prisa.";
+/**
+ * Textos para leer al grabar. Los números van en letras, como se dicen: así la transcripción
+ * coincide con el audio. Hasta 310 caracteres, que son unos 25 s: el fragmento se corta a los 30.
+ */
+export const READING_TEXTS: { name: string; text: string }[] = [
+  {
+    name: "Paseo con números",
+    text:
+      "Hoy salí a caminar temprano porque quería ver el amanecer. El aire estaba fresco y las calles, " +
+      "todavía vacías. Caminé tres kilómetros en cuarenta y cinco minutos. ¿Sabes qué fue lo mejor? Al " +
+      "volver preparé café por veinte pesos, abrí la ventana y me senté a leer un rato, sin ninguna prisa.",
+  },
+  {
+    name: "Fechas y cantidades",
+    text:
+      "La reunión es el martes dieciséis de julio, a las nueve y media. Somos veintisiete personas en el " +
+      "piso once. El presupuesto subió un ocho por ciento: pasó de mil quinientos a mil seiscientos veinte " +
+      "pesos. ¿Lo anotaste? Si tienes dudas, llama al cinco, cinco, cero, tres, siete, dos.",
+  },
+  {
+    name: "Conversación animada",
+    text:
+      "¡No me lo vas a creer! Ayer llamó mi hermana y me dijo que se muda a Guadalajara. ¿Te imaginas? " +
+      "Llevaba diez años diciendo que nunca se iría. Al principio me quedé en silencio, pero luego nos reímos " +
+      "muchísimo. Bueno, ya veremos: primero tiene que encontrar casa, y eso no es nada fácil.",
+  },
+  {
+    name: "Explicación tranquila",
+    text:
+      "Para preparar un buen chocolate, calienta medio litro de leche a fuego lento. Agrega cien gramos " +
+      "de cacao y dos cucharadas de azúcar. Después, bate con paciencia durante seis minutos, hasta que " +
+      "aparezca la espuma. Sírvelo enseguida, muy caliente, y acompáñalo con pan dulce.",
+  },
+];
+
+/** Si el texto es uno de los propuestos y no algo que escribió el usuario. */
+export const isReadingText = (text: string): boolean => READING_TEXTS.some((r) => r.text === text);
 
 /** Sin procesar: la supresión de ruido y la ganancia automática alteran el timbre. */
 export const RECORDING_CONSTRAINTS: MediaStreamConstraints = {
@@ -64,7 +96,19 @@ export async function openRecordingMic(): Promise<MediaStream> {
   return navigator.mediaDevices.getUserMedia({ audio: true });
 }
 
-export const optionId = (voiceId: string) => `voice-${voiceId}`;
+const CLONED = "voice-";
+export const optionId = (voiceId: string) => `${CLONED}${voiceId}`;
+
+/** Los TTS de serie; las voces clonadas también son opciones del catálogo. */
+export const catalogVoices = (tts: ModelInfo[]): ModelInfo[] => tts.filter((o) => !o.id.startsWith(CLONED));
+
+const LANGUAGE_NAMES: Record<string, string> = { es: "español", en: "inglés" };
+
+/** «Español e inglés» */
+export function languagesLabel(languages: string[]): string {
+  const text = new Intl.ListFormat("es").format(languages.map((l) => LANGUAGE_NAMES[l] ?? l));
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 
 export interface Draft {
   name: string;
@@ -93,7 +137,7 @@ export function speechProblem(state: {
   inSession: boolean;
   unavailable: string | null;
 }): string | null {
-  if (!state.voice) return "Primero clona una voz";
+  if (!state.voice) return "Elige una voz";
   if (state.unavailable) return `No se puede usar: ${state.unavailable}`;
   if (state.inSession) return "Termina la conversación para generar audio";
   if (!state.text.trim()) return "Escribe el texto que quieres escuchar";
@@ -178,7 +222,12 @@ export async function deleteVoice(id: string): Promise<void> {
   await request(`/voices/${id}`, { method: "DELETE" });
 }
 
-export const generateSpeech = async (id: string, text: string, language: string): Promise<Blob> =>
-  (await request(`/voices/${id}/speech`, json("POST", { text, language }))).blob();
+/** `id` es el de la opción del catálogo, clonada o de serie. */
+export async function generateSpeech(id: string, text: string, language: string): Promise<Blob> {
+  const response = id.startsWith(CLONED)
+    ? await request(`/voices/${id.slice(CLONED.length)}/speech`, json("POST", { text, language }))
+    : await request("/speech", json("POST", { tts: id, text, language }));
+  return response.blob();
+}
 
 export const referenceUrl = (id: string) => `/voices/${id}/reference`;

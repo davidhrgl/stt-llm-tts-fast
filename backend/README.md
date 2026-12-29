@@ -74,6 +74,7 @@ uv run uvicorn app.main:app --port 8000
 | `DELETE` | `/voices/{id}` | Borra la voz y sus archivos. `409` si la usa la sesión activa |
 | `GET` | `/voices/{id}/reference` | WAV con el fragmento original |
 | `POST` | `/voices/{id}/speech` | WAV con `text` (máximo 1000 caracteres) dicho en `language`. `409` con una sesión activa |
+| `POST` | `/speech` | Lo mismo con un TTS de serie: `tts` (`piper-es`, `piper-en`, `kokoro`, `supertonic`), `text` y `language`, que la voz debe admitir |
 
 Durante la sesión, cada turno se envía al navegador como mensaje RTVI `server-message` con `type: "turn-metrics"` y se escribe en el log como una línea `turn-metrics {...}`.
 

@@ -82,6 +82,7 @@ button { border: 0; cursor: pointer; }
 .primario:disabled { background: var(--apagado); color: var(--sobre-apagado); cursor: not-allowed; }
 .campos { display: grid; gap: 14px 16px; }
 .campos label { min-width: 0; font-size: 13px; font-weight: 700; } .campos small { display: block; margin-top: 5px; font-weight: 400; overflow-wrap: anywhere; }
+.biblioteca h3 { margin: 20px 0 0; font-size: 14px; }
 .clonacion label small { font-weight: 400; }
 :is(.campos, .clonacion) small.problema { color: var(--texto); font-weight: 500; } .campos small .ico { display: inline-block; width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; }
 select { appearance: none; display: block; width: 100%; height: 42px; margin-top: 6px; padding: 0 38px 0 14px; border-radius: 12px; border: 1.5px solid var(--borde); font-size: 14px; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer;
@@ -97,6 +98,7 @@ option { background: var(--fondo); color: var(--texto); }
   select > button { all: unset; min-width: 0; flex: 1; } selectedcontent { display: block; overflow: hidden; text-overflow: ellipsis; }
   ::picker(select) { margin-top: 8px; padding: 6px; border: 1.5px solid var(--borde); border-radius: 14px; background: var(--fondo); box-shadow: 0 14px 34px -14px rgba(3,14,51,.55); }
   option { padding: 11px 16px; border-radius: 10px; background: transparent; font-weight: 500; } option::checkmark { display: none; }
+  optgroup { padding-top: 6px; color: var(--suave); font-size: 13px; font-weight: 700; } optgroup option { color: var(--texto); font-size: 14px; }
   option:disabled { opacity: .6; cursor: not-allowed; } option:enabled:hover, option:focus-visible { background: var(--yo); outline: 0; } option:checked { background: var(--lima); color: var(--navy); font-weight: 700; }
 }
 .nota { margin-top: 14px; }
