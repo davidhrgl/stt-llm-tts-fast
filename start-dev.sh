@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Levanta el entorno de desarrollo: Ollama (si hace falta), la API y la interfaz.
+# La primera vez ejecuta antes ./setup.sh (dependencias y modelos).
 # Uso: ./start-dev.sh            (Ctrl+C para detener todo)
 #      API_PORT=8010 WEB_PORT=5180 ./start-dev.sh
 #      OLLAMA_HOST=127.0.0.1:11500 ./start-dev.sh   (otro Ollama; si no responde, lo arranca)
@@ -50,14 +51,8 @@ check_requirements() {
     done
   done
   if ((${#missing[@]} > 0)); then
-    fail "Faltan voces de Piper en backend/models/piper/: ${missing[*]}" \
-      "Descárgalas de https://huggingface.co/rhasspy/piper-voices, por ejemplo:" \
-      "  mkdir -p backend/models/piper && cd backend/models/piper" \
-      "  base=https://huggingface.co/rhasspy/piper-voices/resolve/main" \
-      "  curl -LO \$base/es/es_MX/claude/high/es_MX-claude-high.onnx" \
-      "  curl -LO \$base/es/es_MX/claude/high/es_MX-claude-high.onnx.json" \
-      "  curl -LO \$base/en/en_US/amy/medium/en_US-amy-medium.onnx" \
-      "  curl -LO \$base/en/en_US/amy/medium/en_US-amy-medium.onnx.json"
+    say "Aviso: faltan voces de Piper, las predeterminadas: ${missing[*]}"
+    say "  Elige otro TTS en la interfaz o descárgalas con ./setup.sh"
   fi
 }
 

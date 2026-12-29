@@ -7,21 +7,13 @@ API en FastAPI + pipeline de voz con Pipecat (VAD → fin de turno → STT → L
 ## Requisitos
 
 - [uv](https://docs.astral.sh/uv/) (instala Python 3.12 por su cuenta).
-- [Ollama](https://ollama.com) en marcha, atendiendo dos peticiones a la vez (`OLLAMA_NUM_PARALLEL=2 ollama serve`; ver [Tareas en segundo plano](#tareas-en-segundo-plano)), con los modelos:
-  ```bash
-  ollama pull qwen3:4b-instruct
-  ```
-  ```bash
-  ollama pull qwen3:1.7b
-  ```
-- Voces de Piper en `models/piper/` (archivos `.onnx` y `.onnx.json`), desde [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices):
-  - `es_MX-claude-high` (`es/es_MX/claude/high/`)
-  - `en_US-amy-medium` (`en/en_US/amy/medium/`)
-- Modelos de STT y TTS descargados (Whisper, Qwen3-ASR, Parakeet, Cohere Transcribe, Orukeet y Qwen3-TTS van a la caché de Hugging Face; Kokoro a `models/kokoro/`, Supertonic a `models/supertonic/` y Ribbon 1 a `models/ribbon/`). Todo junto son unos 16 GB:
+- [Ollama](https://ollama.com) en marcha, atendiendo dos peticiones a la vez (`OLLAMA_NUM_PARALLEL=2 ollama serve`; ver [Tareas en segundo plano](#tareas-en-segundo-plano)).
+- Los modelos. Este comando muestra la lista y pregunta cuáles descargar; no baja nada sin confirmación:
   ```bash
   uv run python -m scripts.download_models
   ```
-  Para bajar solo algunos: `--only whisper-small kokoro` (nombres: `whisper-small`, `whisper-turbo`, `qwen3-asr-0.6b`, `qwen3-asr-1.7b`, `parakeet-v3`, `cohere-nano`, `orukeet`, `ribbon-1`, `kokoro`, `supertonic`, `qwen3-tts`). Una opción sin descargar aparece en la interfaz como no disponible, con este comando como motivo.
+  Sin preguntas: `--only whisper-small kokoro` o `--all` (todo, unos 20 GB). Con `--list` se ve qué hay y qué falta. Una opción sin descargar aparece en la interfaz como no disponible, con su motivo.
+- Dónde quedan: Whisper, Qwen3-ASR, Parakeet, Cohere Transcribe, Orukeet y Qwen3-TTS en la caché de Hugging Face; Piper, Kokoro, Supertonic y Ribbon 1 en `models/`; los de lenguaje, en Ollama.
 - Cohere Transcribe y Orukeet son conversiones a MLX hechas por terceros: el script baja una revisión fijada (`HF_REVISIONS` en `app/registry.py`) y solo esa cuenta como descargada. El archivo de Ribbon 1 se extrae solo si su SHA-256 es el publicado.
 - Para los STT Qwen3-ASR, Parakeet, Cohere Transcribe y Orukeet, y para las voces clonadas: un Mac con Apple Silicon (corren con MLX en la GPU). En otra máquina aparecen como no disponibles y el resto del catálogo funciona igual.
 
@@ -105,7 +97,7 @@ curl -F audio=@mi-voz.m4a -F name="Mi voz" -F consent=true http://localhost:8000
 - **Grabación:** 10–15 s en un sitio silencioso, con tono normal. Se rechaza si casi no se oye o está saturada. Formatos: WAV, MP3, M4A, WebM, OGG y FLAC, hasta 20 MB.
 - **Transcripción:** sin `transcript`, se obtiene con Whisper small. Si no coincide con el audio, la voz sale peor: revísala.
 - **Modelo:** cada voz guarda el suyo en `model`; las anteriores a ese campo usan `qwen3-tts-0.6b`, hoy el único. Se elige al crearla (`-F model=qwen3-tts-0.6b`) o después con `PATCH`. Si un modelo sale del catálogo, sus voces aparecen como no disponibles hasta elegir otro: no se sustituye solo.
-- **Añadir un modelo:** una entrada en `CLONING_MODELS` ([`app/registry.py`](app/registry.py)), su revisión en `HF_REVISIONS` y su descarga en `scripts/download_models.py`. La interfaz lo muestra sin cambios. Tiene que funcionar con el motor de [`app/tts_qwen3.py`](app/tts_qwen3.py); si no, hace falta además un servicio propio.
+- **Añadir un modelo:** una entrada en `CLONING_MODELS` ([`app/registry.py`](app/registry.py)), su revisión en `HF_REVISIONS` y su descarga en `MODELS` de `scripts/download_models.py`. La interfaz lo muestra sin cambios. Tiene que funcionar con el motor de [`app/tts_qwen3.py`](app/tts_qwen3.py); si no, hace falta además un servicio propio.
 - **Privacidad:** todo se guarda en `backend/voices/<id>/` (`reference.wav` y `voice.json`), fuera de git y sin cifrar. Borrar la voz elimina la carpeta. Nada sale de la máquina.
 - **Permiso:** clona solo tu voz o la de alguien que lo haya autorizado. `consent=true` es obligatorio y su fecha queda guardada.
 - **Generar audio:** el texto se divide por frases en trozos de hasta 200 caracteres. Cada petición carga el modelo y lo suelta: 14 s de audio tardaron 17,5 s. Los audios generados no se guardan en el servidor.

@@ -126,7 +126,7 @@ def whisper_check(model_name: str) -> Callable[[], Awaitable[CheckResult]]:
         except Exception:  # noqa: BLE001 - faster-whisper lanza varios tipos
             return False, (
                 f"Falta descargar el modelo Whisper '{model_name}': "
-                "ejecuta `uv run python -m scripts.download_models`"
+                f"{DOWNLOAD_HINT}"
             )
         return True, None
 
@@ -164,7 +164,7 @@ def piper_check(voice: str) -> Callable[[], Awaitable[CheckResult]]:
             if not p.exists()
         ]
         if missing:
-            return False, f"Falta la voz de Piper en models/piper/: {', '.join(missing)}"
+            return False, f"Falta la voz de Piper ({', '.join(missing)}): {DOWNLOAD_HINT}"
         return True, None
 
     return check

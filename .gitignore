@@ -4,6 +4,7 @@ __pycache__/
 .venv/
 venv/
 .env
+.env.*
 .pytest_cache/
 
 # Node / frontend
@@ -16,6 +17,8 @@ models/
 *.gguf
 *.bin
 recordings/
+*.wav
+*.m4a
 
 # Voces clonadas (dato biométrico) y muestras de la prueba
 backend/voices/

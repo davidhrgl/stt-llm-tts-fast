@@ -3,6 +3,7 @@ name = "stt-llm-tts-backend"
 version = "0.1.0"
 description = "Backend del banco de pruebas de voz (FastAPI + Pipecat)"
 readme = "README.md"
+license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = [
     "av>=19.0.2",
