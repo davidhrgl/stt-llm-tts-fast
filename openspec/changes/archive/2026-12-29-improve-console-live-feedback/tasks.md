@@ -37,7 +37,7 @@
 ## 6. Comprobación conjunta
 
 - [x] 6.1 Ejecutar las pruebas del backend, `npm test`, `npm run build` y `openspec validate improve-console-live-feedback --strict`; verificar que todo pasa
-- [ ] 6.2 El usuario conversa con micrófono real, con Whisper y con un STT rápido; verificar que el dictado le resulta fluido y que el gráfico sigue los turnos
+- [x] 6.2 El usuario conversa con micrófono real, con Whisper y con un STT rápido; verificar que el dictado le resulta fluido y que el gráfico sigue los turnos
 
 ## Workflow follow-up
 

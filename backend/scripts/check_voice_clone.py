@@ -2,7 +2,7 @@
 
 Sintetiza 5 frases en español y 2 en inglés, guarda los WAV e imprime el tiempo
 hasta el primer audio, la velocidad (síntesis / duración) y la memoria. Los
-criterios están en `openspec/changes/add-voice-cloning/design.md`, decisión 2.
+criterios están en `openspec/changes/archive/2026-12-29-add-voice-cloning/design.md`, decisión 2.
 
 Uso:
     uv run python -m scripts.check_voice_clone voz.m4a --text "Lo que dice el audio" --out voices/prueba

@@ -8,7 +8,7 @@ Permitir que el agente hable con la voz del usuario: crear una voz a partir de u
 
 ### Requirement: Crear una voz a partir de un fragmento
 
-El backend SHALL exponer `POST /voices`, que recibe un nombre, un fragmento de audio, la confirmación de consentimiento y, de forma opcional, su transcripción. Responde con la voz creada: `id`, `name`, `transcript`, `duration_seconds` y `created_at`. La voz MUST seguir existiendo tras reiniciar el backend.
+El backend SHALL exponer `POST /voices`, que recibe un nombre, un fragmento de audio, la confirmación de consentimiento y, de forma opcional, su transcripción y el modelo de clonación. Responde con la voz creada: `id`, `name`, `transcript`, `duration_seconds`, `created_at` y `model`. La voz MUST seguir existiendo tras reiniciar el backend.
 
 #### Scenario: Voz creada
 
@@ -203,3 +203,79 @@ Los fragmentos, sus transcripciones y las voces MUST procesarse y guardarse solo
 - **GIVEN** existe una voz creada
 - **WHEN** se consulta el estado de git
 - **THEN** ningún archivo de la voz aparece como cambio pendiente
+
+### Requirement: Generar audio con un TTS de serie
+
+El backend SHALL exponer `POST /speech`, que recibe el id de un TTS de serie del catálogo, un texto de hasta 1000 caracteres y un idioma, y responde con el WAV. Con una sesión activa MUST responder 409. MUST NOT sustituir la voz pedida por otra.
+
+#### Scenario: Audio con cada TTS
+
+- **GIVEN** no hay una sesión activa y el modelo está descargado
+- **WHEN** un cliente pide un texto en un idioma que la voz habla
+- **THEN** recibe un WAV que dice ese texto con esa voz
+
+#### Scenario: Idioma que la voz no habla
+
+- **WHEN** un cliente pide inglés con una voz solo española
+- **THEN** el backend responde con un error 4xx que lo explica
+
+#### Scenario: Voz desconocida o sin descargar
+
+- **WHEN** la voz no existe o falta su modelo
+- **THEN** el backend responde con un error que dice el motivo y no genera nada
+
+#### Scenario: Sesión activa
+
+- **GIVEN** hay una sesión activa
+- **WHEN** un cliente pide generar audio
+- **THEN** el backend responde 409 y la conversación no se ve afectada
+
+### Requirement: Crear una voz con varios audios
+
+`POST /voices` SHALL aceptar varios audios, cada uno con su transcripción opcional, y crear una sola voz con todos en el orden recibido. Cada audio MUST cumplir la validación del fragmento, y entre todos MUST NOT superar 50 segundos. La voz SHALL indicar en `clips` cuántos audios la forman.
+
+#### Scenario: Dos audios
+
+- **WHEN** un cliente envía dos audios válidos de 20 segundos con sus transcripciones
+- **THEN** se crea una voz cuyo fragmento y cuya transcripción contienen los dos, en orden
+
+#### Scenario: Un audio no sirve
+
+- **WHEN** el segundo de tres audios dura 3 segundos
+- **THEN** el backend responde con un error 4xx que dice cuál es y por qué, y no guarda nada
+
+#### Scenario: Demasiado audio
+
+- **WHEN** los audios suman más de 50 segundos
+- **THEN** el backend responde con un error 4xx que indica el máximo
+
+#### Scenario: Falta una transcripción
+
+- **WHEN** solo uno de los audios llega sin transcripción
+- **THEN** se transcribe ese y se respeta el texto de los demás
+
+### Requirement: Modelo de clonación de cada voz
+
+Cada voz SHALL guardar el modelo que la clona. Si no se indica al crearla, MUST ser el modelo por defecto. `PATCH /voices/{id}` SHALL permitir cambiarlo sin volver a grabar. Ese modelo MUST usarse al generar audio y al conversar con la voz.
+
+#### Scenario: Crear sin indicar modelo
+
+- **WHEN** un cliente crea una voz sin indicar el modelo
+- **THEN** la respuesta trae en `model` el modelo por defecto
+
+#### Scenario: Voz anterior a este cambio
+
+- **GIVEN** existe una voz guardada sin modelo
+- **WHEN** un cliente hace `GET /voices`
+- **THEN** la voz aparece con el modelo por defecto y se puede usar sin volver a crearla
+
+#### Scenario: Modelo desconocido
+
+- **WHEN** un cliente crea o corrige una voz con un modelo que no existe
+- **THEN** el backend responde con un error 4xx que lo indica y no guarda nada
+
+#### Scenario: El modelo de la voz ya no está en el catálogo
+
+- **GIVEN** una voz usa un modelo que se retiró del catálogo
+- **WHEN** un cliente pide generar audio con ella
+- **THEN** el backend responde con un error que pide elegir otro modelo, sin usar uno distinto por su cuenta

@@ -1,5 +1,5 @@
 // Cuánto tardará en generarse un audio. El backend no informa del avance: se estima con tiempos
-// medidos (openspec/changes/add-speech-progress/design.md) y se corrige con cada generación.
+// medidos (openspec/changes/archive/2026-12-29-add-speech-progress/design.md) y se corrige con cada generación.
 
 const KEY = "tiempos-de-audio";
 

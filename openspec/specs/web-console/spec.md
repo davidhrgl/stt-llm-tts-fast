@@ -55,11 +55,33 @@ Mientras haya una sesión activa, la interfaz MUST bloquear los selectores de id
 - **THEN** el selector no se puede modificar y se indican el idioma y la combinación activos
 
 ### Requirement: Transcripción visible
-La interfaz SHALL mostrar el texto de cada turno del usuario y de cada respuesta del agente a medida que la conversación avanza.
+La interfaz SHALL mostrar el texto de cada turno del usuario y de cada respuesta del agente como un dictado: MUST aparecer de forma progresiva a medida que se habla, no de golpe. El mensaje del usuario MUST terminar con la transcripción definitiva y el del agente, con lo que llegó a decir.
 
 #### Scenario: Ver la conversación
 - **WHEN** el usuario habla y el agente responde
 - **THEN** la interfaz muestra el texto transcrito del usuario y el texto de la respuesta del agente
+
+#### Scenario: Dictado en vivo
+- **GIVEN** el STT elegido admite transcripción parcial
+- **WHEN** el usuario habla
+- **THEN** su mensaje se va escribiendo mientras habla, con un cursor al final, y se corrige en el mismo mensaje cuando llega el texto definitivo
+
+#### Scenario: STT sin transcripción parcial
+- **GIVEN** el STT elegido es Whisper
+- **WHEN** el usuario habla y termina
+- **THEN** su mensaje indica que se le está escuchando y, al llegar la transcripción, el texto se escribe de forma progresiva en menos de un segundo
+
+#### Scenario: Respuesta de varias frases
+- **WHEN** el agente responde con dos frases
+- **THEN** la segunda no empieza a escribirse hasta que la primera termina de sonar
+
+#### Scenario: Interrupción
+- **WHEN** el usuario interrumpe al agente a mitad de una frase
+- **THEN** su mensaje deja de escribirse y no aparece el resto
+
+#### Scenario: Voz sin palabras
+- **WHEN** se detecta voz pero no se reconoce ninguna palabra
+- **THEN** no queda ningún mensaje vacío en la conversación
 
 ### Requirement: Tabla de latencia por turno
 La interfaz SHALL mostrar una fila por turno con cada medida de componente y el total hasta el primer audio, y MUST marcar cada fila con una etiqueta de texto según la meta: «En meta» (800 ms o menos), «Sobre meta» (más de 800 ms) o «Incompleto».
@@ -125,16 +147,16 @@ La interfaz SHALL ofrecer un modo claro y uno oscuro, con un botón en la cabece
 - **THEN** la conversación y el audio continúan sin interrupción
 
 ### Requirement: Distribución adaptable
-La interfaz SHALL adaptar su distribución al ancho de la ventana, de 390 a 3440 px, sin desplazamiento horizontal de la página. Las secciones son barra lateral, cabecera, sesión, banda, tareas, medianas, tabla por turno y conversación.
+La interfaz SHALL adaptar su distribución al ancho de la ventana, de 390 a 3440 px, sin desplazamiento horizontal de la página. Las secciones son barra lateral, cabecera, sesión, banda, tareas, medianas, latencia por turno (gráfico y tabla) y conversación.
 
 #### Scenario: Escritorio
 - **WHEN** la ventana mide 1440 px de ancho
-- **THEN** la barra lateral queda a la izquierda, la conversación a la derecha a toda la altura, y en el centro se apilan sesión, banda, tareas, medianas y tabla
+- **THEN** la barra lateral queda a la izquierda, la conversación a la derecha a toda la altura, y en el centro se apilan sesión, banda, tareas, medianas y latencia por turno
 
 #### Scenario: Ultrawide
 - **WHEN** la ventana mide 2560×1080 o 3440×1440
-- **THEN** la banda ocupa la izquierda del centro, con las tareas debajo y las medianas y la tabla a su lado
-- **AND** con hasta cuatro turnos se ve todo sin desplazar la página, y las tareas que no caben se desplazan dentro de su panel
+- **THEN** la banda ocupa la izquierda del centro, con las tareas debajo y las medianas, el gráfico y la tabla a su lado
+- **AND** se ve todo sin desplazar la página: las tareas y las filas de la tabla que no caben se desplazan dentro de su panel, y el gráfico queda siempre visible
 
 #### Scenario: Móvil
 - **WHEN** la ventana mide 390 px de ancho
@@ -410,3 +432,247 @@ El módulo SHALL permitir escribir un texto, elegir una voz y un idioma, y gener
 - **GIVEN** existe una voz y el modelo de clonación no está descargado
 - **WHEN** el usuario abre el módulo
 - **THEN** ve el motivo y el comando para descargarlo
+
+### Requirement: Voces del catálogo en «Clonación»
+
+«Generar audio» SHALL ofrecer los TTS de serie junto a las voces clonadas, en grupos distinguibles, y MUST mostrar la licencia del elegido. La biblioteca SHALL mostrar solo las voces clonadas. Solo MUST poder elegirse un idioma que la voz hable.
+
+#### Scenario: Generar sin haber clonado
+
+- **GIVEN** no se ha clonado ninguna voz
+- **WHEN** el usuario elige un TTS de serie, escribe un texto y pulsa generar
+- **THEN** suena el audio y se puede descargar
+
+#### Scenario: Elegir desde la biblioteca
+
+- **WHEN** el usuario pulsa «Generar audio» en una de sus voces de la biblioteca
+- **THEN** esa voz queda elegida en «Generar audio» y puede escribir el texto
+
+#### Scenario: Voz de un solo idioma
+
+- **WHEN** el usuario elige una voz que solo habla inglés
+- **THEN** el idioma pasa a inglés y el español no se puede elegir
+
+### Requirement: Textos para grabar
+
+«Clonar una voz» SHALL ofrecer varios textos para leer, al menos dos con números. Cada uno MUST poder leerse en menos de 30 segundos y MUST escribir los números en letras, para que la transcripción coincida con el audio.
+
+#### Scenario: Elegir otro texto
+
+- **WHEN** el usuario elige otro texto y graba
+- **THEN** la transcripción es la del texto que leyó, salvo que él la haya escrito o corregido
+
+#### Scenario: Grabar varios fragmentos
+
+- **WHEN** el usuario termina una grabación
+- **THEN** queda elegido el texto siguiente para grabar otro fragmento
+
+#### Scenario: Grabación cortada
+
+- **WHEN** la grabación se detiene sola a los 30 segundos
+- **THEN** el módulo pide quitar de la transcripción lo que no se llegó a leer
+
+### Requirement: Lista de grabaciones para clonar
+
+«Clonar una voz» SHALL guardar cada grabación y cada archivo en una lista mientras la página esté abierta. Cada audio MUST poder escucharse, elegirse, eliminarse y corregir su transcripción. La voz se crea con los audios elegidos, y el módulo MUST mostrar cuántos son y cuánto suman frente al máximo.
+
+#### Scenario: Eliminar una grabación
+
+- **GIVEN** hay dos grabaciones en la lista
+- **WHEN** el usuario elimina una
+- **THEN** desaparece y la otra se conserva con su texto
+
+#### Scenario: Clonar con varios audios
+
+- **GIVEN** hay tres grabaciones y el usuario ha elegido dos
+- **WHEN** crea la voz
+- **THEN** la voz usa solo esas dos y la biblioteca lo indica
+
+#### Scenario: Ninguna elegida o demasiado audio
+
+- **WHEN** no hay ningún audio elegido, o los elegidos superan el máximo
+- **THEN** el botón de crear está deshabilitado y se dice el motivo
+
+#### Scenario: Probar otra combinación
+
+- **WHEN** el usuario acaba de crear una voz
+- **THEN** la lista sigue ahí para crear otra con audios distintos
+
+### Requirement: Botones de Clonación según la guía de componentes
+
+Los botones de «Clonación» SHALL usar los estilos de la guía de componentes en los modos claro y oscuro: primario para crear la voz y generar el audio, secundario para la acción principal de cada bloque, y contorno para el resto. Mientras están habilitados, su borde o su fondo MUST tener un contraste de 3:1 con la tarjeta, y su texto, de 4,5:1.
+
+#### Scenario: Botones de una voz
+
+- **WHEN** el usuario mira una voz de su biblioteca
+- **THEN** «Generar audio» aparece relleno y las demás acciones con contorno
+
+#### Scenario: Botón deshabilitado
+
+- **WHEN** una acción no está disponible
+- **THEN** su botón usa el estilo deshabilitado y no parece activo
+
+### Requirement: Progreso al generar audio
+
+«Generar audio» SHALL indicar el tiempo aproximado antes de generar y, mientras genera, mostrar una barra de progreso con lo que falta. El tiempo MUST presentarse como aproximado, y la barra MUST NOT llegar al final antes de que el audio esté listo.
+
+#### Scenario: Antes de generar
+
+- **WHEN** hay una voz elegida y un texto escrito
+- **THEN** se ve cuánto tardará, y cambia con la voz y con el texto
+
+#### Scenario: Durante la generación
+
+- **WHEN** el usuario pulsa generar
+- **THEN** la barra avanza y el tiempo restante baja hasta que aparece el audio
+
+#### Scenario: Tarda más de lo previsto
+
+- **WHEN** se supera el tiempo estimado
+- **THEN** la barra no se completa y el texto dice que está tardando más
+
+#### Scenario: Falla la generación
+
+- **WHEN** el backend responde con un error
+- **THEN** la barra desaparece, se ve el motivo y el fallo no altera las estimaciones
+
+### Requirement: Difuminado de lo más antiguo
+
+La conversación, las tareas y la tabla de latencia SHALL difuminar de forma gradual, sin cortes visibles, sus elementos más antiguos: arriba en la conversación y abajo en las otras dos. MUST NOT difuminar nada si no hay más contenido más allá de ese borde.
+
+#### Scenario: Leer lo antiguo
+
+- **GIVEN** la conversación tiene mensajes difuminados arriba
+- **WHEN** el usuario se desplaza hasta el principio
+- **THEN** los ve nítidos
+
+#### Scenario: Todo cabe
+
+- **WHEN** el contenido de un panel cabe entero
+- **THEN** no hay nada difuminado
+
+#### Scenario: Teclado
+
+- **WHEN** el foco del teclado llega a un elemento desenfocado
+- **THEN** ese elemento se muestra sin desenfoque
+
+### Requirement: Tabla con lo reciente arriba y la mediana fija
+
+La tabla de latencia SHALL mostrar primero el turno más reciente. La cabecera y la mediana MUST seguir visibles y sin difuminar al desplazar los turnos, y sus columnas MUST seguir alineadas.
+
+#### Scenario: Muchos turnos
+
+- **GIVEN** hay más turnos de los que caben en el panel
+- **WHEN** el usuario desplaza la tabla
+- **THEN** solo se mueven los turnos; la cabecera y la mediana no
+
+### Requirement: Banda verde mientras habla el usuario
+
+La banda SHALL teñirse del verde de la paleta mientras el usuario habla, con una transición gradual. MUST conservar sus colores habituales cuando habla el agente, cuando nadie habla y cuando solo hay ruido.
+
+#### Scenario: El usuario habla
+
+- **GIVEN** hay una sesión lista y el agente está callado
+- **WHEN** el usuario habla
+- **THEN** la banda se pone verde y, al callar, vuelve a sus colores
+
+#### Scenario: Micrófono abierto en silencio
+
+- **WHEN** el micrófono está activo y nadie habla
+- **THEN** la banda conserva sus colores
+
+#### Scenario: Movimiento reducido
+
+- **GIVEN** el sistema pide reducir el movimiento
+- **WHEN** el usuario habla
+- **THEN** la banda se pone verde sin moverse
+
+### Requirement: Dictado accesible
+El dictado MUST NOT leerse letra a letra en los lectores de pantalla: cada mensaje SHALL anunciarse una sola vez, al completarse. Con movimiento reducido, el texto MUST aparecer sin animación. Si el usuario se desplaza hacia arriba para releer, los mensajes nuevos MUST NOT moverlo de sitio.
+
+#### Scenario: Lector de pantalla
+- **WHEN** el agente termina de decir una respuesta
+- **THEN** el lector de pantalla la anuncia una vez, completa
+
+#### Scenario: Movimiento reducido
+- **GIVEN** el sistema pide reducir el movimiento
+- **WHEN** llega texto nuevo
+- **THEN** aparece por frases completas, sin efecto de escritura
+
+#### Scenario: Releer durante la conversación
+- **GIVEN** el usuario se desplazó hacia arriba en la conversación
+- **WHEN** el agente sigue hablando
+- **THEN** la conversación no salta al final hasta que el usuario vuelve abajo
+
+### Requirement: Gráfico de latencia por turno
+La interfaz SHALL mostrar, junto a la tabla, una gráfica por medida: fin de turno, STT, primer token, primer audio y total. Cada turno MUST añadirse a las cinco en cuanto llega, sin recargar ni reiniciar lo dibujado. Se muestran los últimos 20 turnos; la tabla los conserva todos.
+
+#### Scenario: Llega un turno
+- **GIVEN** la sesión tiene tres turnos
+- **WHEN** llega el cuarto
+- **THEN** cada gráfica añade su valor a la derecha y muestra la cifra del último turno
+
+#### Scenario: Sin turnos
+- **WHEN** la sesión aún no tiene turnos
+- **THEN** las gráficas muestran su línea objetivo y un texto que explica que se llenarán al conversar
+
+#### Scenario: Medida que no ocurrió
+- **WHEN** llega un turno incompleto o delegado al que le falta una medida
+- **THEN** esa gráfica deja un hueco en ese turno, sin dibujar un cero
+
+#### Scenario: Turno muy lento
+- **WHEN** un turno tarda mucho más que el objetivo
+- **THEN** la escala se ajusta para que quepa y la línea objetivo sigue visible
+
+#### Scenario: Consultar un turno
+- **WHEN** el usuario pasa el puntero por un turno o llega a él con el teclado
+- **THEN** ve el número de turno, el valor y la diferencia con el objetivo
+
+#### Scenario: Sesión nueva
+- **WHEN** el usuario inicia otra sesión
+- **THEN** las gráficas empiezan vacías
+
+### Requirement: Tiempo objetivo por medida
+Cada gráfica SHALL dibujar una línea en el objetivo de su medida, con su valor en texto: fin de turno 350 ms, STT 350 ms, primer token 150 ms, primer audio 300 ms y total 800 ms. Los turnos que lo superan MUST distinguirse por algo más que el color.
+
+#### Scenario: Dentro del objetivo
+- **WHEN** llega un turno con `stt_ms` de 330
+- **THEN** su marca en la gráfica de STT queda por debajo de la línea de 350 ms y con el aspecto de «en meta»
+
+#### Scenario: Sobre el objetivo
+- **WHEN** llega un turno con `stt_ms` de 890
+- **THEN** su marca cruza la línea de 350 ms y tiene un aspecto distinto, reconocible sin ver el color
+
+### Requirement: Modelo de clonación visible
+«Clonar una voz» SHALL mostrar un selector con los modelos de clonación del catálogo, la licencia del elegido y, si no se puede usar, el motivo. Cada voz de la biblioteca MUST indicar su modelo y permitir cambiarlo al editarla, y «Generar audio» MUST indicar qué modelo usará.
+
+#### Scenario: Un solo modelo
+- **GIVEN** el catálogo tiene un único modelo de clonación
+- **WHEN** el usuario abre el módulo
+- **THEN** ve su nombre ya elegido y la indicación de que es el único disponible por ahora
+
+#### Scenario: Varios modelos
+- **GIVEN** el catálogo tiene dos modelos disponibles
+- **WHEN** el usuario elige el segundo y crea una voz
+- **THEN** la biblioteca muestra esa voz con el segundo modelo
+
+#### Scenario: Modelo sin descargar
+- **GIVEN** el modelo elegido no está descargado
+- **WHEN** el usuario mira el selector
+- **THEN** ve el motivo y el comando para descargarlo
+
+### Requirement: Distribución adaptable de «Clonación»
+El módulo SHALL adaptarse de 390 a 3440 px sin desplazamiento horizontal: una columna por debajo de 800 px, dos hasta 1700 px y tres desde ahí. En pantallas táctiles los controles MUST medir al menos 44 px de alto.
+
+#### Scenario: Móvil
+- **WHEN** la ventana mide 390 px de ancho
+- **THEN** se apilan clonar, generar y biblioteca, y ningún texto ni botón se corta
+
+#### Scenario: Portátil
+- **WHEN** la ventana mide 1024 o 1440 px de ancho
+- **THEN** clonar queda a la izquierda, y generar y biblioteca a la derecha
+
+#### Scenario: Pantalla grande
+- **WHEN** la ventana mide 2560 px de ancho
+- **THEN** clonar, generar y biblioteca ocupan tres columnas y usan todo el ancho disponible
+- **AND** la biblioteca reparte las voces en más de una columna si caben
