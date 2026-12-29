@@ -36,11 +36,11 @@
 - [x] 5.4 Crear la biblioteca: escuchar el original, editar, borrar con confirmación y usar en la conversación; verificar cada acción en el navegador
 - [x] 5.5 Crear «Generar audio»: texto, voz, idioma, contador, lista de resultados y descarga; verificar con Vitest la lógica y en el navegador un texto de varias frases
 - [x] 5.6 Comprobar teclado, modo claro y oscuro, y 390 px de ancho; verificar con capturas
-- [ ] 5.7 El usuario graba su voz con un micrófono real en Chrome y en Safari; verificar que se crea en los dos y que en Safari también se oye al grabar después de una conversación, sin recargar
+- [x] 5.7 El usuario graba su voz con un micrófono real en Chrome y en Safari; verificar que se crea en los dos y que en Safari también se oye al grabar después de una conversación, sin recargar
 
 ## 6. Comprobación conjunta
 
-- [ ] 6.1 Medir 5 turnos en español y 5 en inglés con `whisper-small` y con un STT de MLX, y el pico de memoria; verificar que las medianas y la combinación recomendada quedan en `backend/README.md`
+- [x] 6.1 Medir 5 turnos en español y 5 en inglés con `whisper-small`, y comprobar un STT de MLX, con el pico de memoria; verificar que las medianas y la combinación recomendada quedan en `backend/README.md`. Parakeet en inglés no completó ningún turno: aceptado por el usuario como limitación conocida (29-12-2026)
 - [x] 6.2 Crear una voz, generar audio y conversar con la red desconectada de internet; verificar que no hay peticiones fuera de la máquina
 - [x] 6.3 Actualizar el README raíz con el uso, la licencia y el aviso de consentimiento; verificar que sus pasos funcionan desde cero
 - [x] 6.4 Ejecutar `openspec validate add-voice-cloning --strict`, las pruebas del backend y `npm test` y `npm run build`; verificar que todo pasa

@@ -283,10 +283,11 @@ Cinco turnos por fila con qwen3-4b y una voz clonada de un fragmento sintético 
 - **Memoria del backend** (más Ollama): con Whisper, 3,3 GB entre frases y picos de 5,6 GB; con Parakeet, picos de 8,6 GB. Tras generar un audio suelto vuelve a menos de 1 GB. En 16 GB el sistema usa swap: conviene cerrar otras aplicaciones.
 - **Interrupción:** el agente se calla y responde a la frase nueva.
 - La fila en inglés con Whisper y la de Parakeet en inglés son anteriores a vaciar la memoria de MLX tras cada frase; las demás de la voz clonada, posteriores.
-- Falta medir y escuchar con una voz real.
+- El usuario aprobó el resultado con su voz real; estas medidas son de la voz sintética.
 
 ## Problemas conocidos
 
+- **Voz clonada con un STT de MLX:** comparten hilo y GPU, y se pierden turnos. Con Parakeet se completaron 3 de 5 en español y ninguno de 4 en inglés. Orukeet, Qwen3-ASR y Cohere Transcribe usan la misma GPU y no se midieron. Con la voz clonada, usa `whisper-small`.
 - **Whisper inventa frases cortas:** en algunas sesiones de prueba aparecieron turnos de usuario que el cliente no envió («Wait one more thing», «¡Espera! Otra cosa»), tras una interrupción. Es una alucinación conocida de Whisper con audio casi en silencio; no se vio con Qwen3-ASR ni Parakeet.
 - **ICE intermitente con el cliente de prueba (aiortc):** en 2 de ~9 sesiones la conexión WebRTC tardó ~30 s o no llegó a conectar. Pipecat cierra a los 60 s y la sesión se libera sola. Falta comprobar si pasa también en Chrome o Safari.
 - **Sin internet (8.5, no pasó):** ni el backend ni la interfaz abren conexiones fuera de la máquina. Sin Wi-Fi la máquina se queda sin direcciones de red y aioice descarta `127.0.0.1`, así que WebRTC no conectaba (la interfaz se quedaba en «Conectando…»). El backend ahora ofrece también `127.0.0.1` (`app/ice.py`) y registra las candidatas que manda el navegador («Candidatas ICE del navegador: …»). Probado con Wi-Fi apagado: el backend responde, pero Chrome no manda ninguna candidata (no hay `PATCH /session`). Chrome no usa la interfaz de loopback para WebRTC. Tampoco funcionó abriendo otro Chrome con `open -na "Google Chrome" --args --user-data-dir="$HOME/.chrome-banco-voz" --allow-loopback-in-peer-connection --disable-features=WebRtcHideLocalIpsWithMdns http://localhost:5173`. Con Wi-Fi conectado a un router sin salida a internet debería funcionar, porque hay dirección de red local (sin comprobar). El cliente e2e simula una máquina sin red con `--loopback-only`.
