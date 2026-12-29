@@ -27,7 +27,7 @@ from app.echo import EchoFilter
 from app.ice import allow_loopback_candidates
 from app.metrics import TurnTimer, make_observer
 from app.pipeline import Services, build_pipeline, create_services, warm_up
-from app.registry import QWEN3_TTS_REPO, Selection, hf_local_path, voice_option_id
+from app.registry import Selection, cloned_voice_model_path, voice_option_id
 from app.stt_mlx import MLX_EXECUTOR, release_mlx_memory
 from app.subagent import ollama_chat
 from app.tasks import TaskManager
@@ -119,7 +119,7 @@ class SessionManager:
                 samples = await asyncio.get_running_loop().run_in_executor(
                     MLX_EXECUTOR,
                     synthesize_once,
-                    hf_local_path(QWEN3_TTS_REPO),
+                    cloned_voice_model_path(voice),
                     voice,
                     text,
                     language,

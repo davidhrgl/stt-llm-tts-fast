@@ -64,13 +64,13 @@ uv run uvicorn app.main:app --port 8000
 
 | Método | Ruta | Qué hace |
 |---|---|---|
-| `GET` | `/models` | Idiomas, opciones de `stt`/`llm`/`tts` (licencia, idiomas, disponibilidad) y valores por defecto por idioma |
+| `GET` | `/models` | Idiomas, opciones de `stt`/`llm`/`tts` (licencia, idiomas, disponibilidad) y valores por defecto por idioma. En los STT, `supports_partials` dice si muestran el texto mientras hablas. `cloning` trae los modelos que clonan voces |
 | `POST` | `/session` | Recibe la oferta WebRTC (`sdp`, `type`) y en `requestData` el idioma y los modelos (`language`, `stt`, `llm`, `tts`, todos opcionales). Cierra la sesión anterior, carga y calienta los modelos y devuelve la respuesta WebRTC con `session_id`. Selección inválida → `422` con `{category, message}` |
 | `PATCH` | `/session` | Candidatas ICE de la sesión (`pc_id`, `candidates`) |
 | `GET` | `/charts/{id}.png` | Gráfico de una tarea. Están en memoria hasta que se inicia otra sesión |
-| `GET` | `/voices` | Voces clonadas: `id`, `name`, `transcript`, `duration_seconds`, `created_at` |
-| `POST` | `/voices` | Crea una voz. Formulario con `audio`, `name`, `consent=true` y, si se quiere, `transcript` |
-| `PATCH` | `/voices/{id}` | Corrige `name` o `transcript` |
+| `GET` | `/voices` | Voces clonadas: `id`, `name`, `transcript`, `duration_seconds`, `created_at`, `model` |
+| `POST` | `/voices` | Crea una voz. Formulario con `audio`, `name`, `consent=true` y, si se quiere, `transcript` y `model` (id de `cloning`; `422` si no existe) |
+| `PATCH` | `/voices/{id}` | Corrige `name`, `transcript` o `model` |
 | `DELETE` | `/voices/{id}` | Borra la voz y sus archivos. `409` si la usa la sesión activa |
 | `GET` | `/voices/{id}/reference` | WAV con el fragmento original |
 | `POST` | `/voices/{id}/speech` | WAV con `text` (máximo 1000 caracteres) dicho en `language`. `409` con una sesión activa |
@@ -103,6 +103,8 @@ curl -F audio=@mi-voz.m4a -F name="Mi voz" -F consent=true http://localhost:8000
 
 - **Grabación:** 10–15 s en un sitio silencioso, con tono normal. Se rechaza si casi no se oye o está saturada. Formatos: WAV, MP3, M4A, WebM, OGG y FLAC, hasta 20 MB.
 - **Transcripción:** sin `transcript`, se obtiene con Whisper small. Si no coincide con el audio, la voz sale peor: revísala.
+- **Modelo:** cada voz guarda el suyo en `model`; las anteriores a ese campo usan `qwen3-tts-0.6b`, hoy el único. Se elige al crearla (`-F model=qwen3-tts-0.6b`) o después con `PATCH`. Si un modelo sale del catálogo, sus voces aparecen como no disponibles hasta elegir otro: no se sustituye solo.
+- **Añadir un modelo:** una entrada en `CLONING_MODELS` ([`app/registry.py`](app/registry.py)), su revisión en `HF_REVISIONS` y su descarga en `scripts/download_models.py`. La interfaz lo muestra sin cambios. Tiene que funcionar con el motor de [`app/tts_qwen3.py`](app/tts_qwen3.py); si no, hace falta además un servicio propio.
 - **Privacidad:** todo se guarda en `backend/voices/<id>/` (`reference.wav` y `voice.json`), fuera de git y sin cifrar. Borrar la voz elimina la carpeta. Nada sale de la máquina.
 - **Permiso:** clona solo tu voz o la de alguien que lo haya autorizado. `consent=true` es obligatorio y su fecha queda guardada.
 - **Generar audio:** el texto se divide por frases en trozos de hasta 200 caracteres. Cada petición carga el modelo y lo suelta: 14 s de audio tardaron 17,5 s. Los audios generados no se guardan en el servidor.
@@ -123,7 +125,7 @@ uv run python -m scripts.e2e_client --language es --echo -12 --wait 16 "¿Qué s
 
 Con un LLM que admite tareas, el agente tiene una sola herramienta, `start_task`. Al llamarla:
 
-1. El código (no el modelo) dice «Voy a revisarlo: …» y la conversación sigue.
+1. El código (no el modelo) dice «Voy a revisarlo y te aviso» y la conversación sigue.
 2. `TaskManager` ([`app/tasks.py`](app/tasks.py)) crea un worker de Pipecat para esa tarea. Puede haber tres a la vez, con 60 s cada una.
 3. El subagente ([`app/subagent.py`](app/subagent.py)) usa el mismo modelo para elegir entre las consultas ficticias de Recursos Humanos ([`app/hr.py`](app/hr.py)) y, si se pide, crear un gráfico con seaborn ([`app/charts.py`](app/charts.py)). Cada consulta espera de 1 a 4 s para simular trabajo.
 4. El resultado pasa a una cola ([`app/notices.py`](app/notices.py)) que lo entrega cuando nadie habla ni hay una respuesta pendiente durante 0,7 s. Se cuentan de uno en uno.
@@ -284,6 +286,22 @@ Cinco turnos por fila con qwen3-4b y una voz clonada de un fragmento sintético 
 - **Interrupción:** el agente se calla y responde a la frase nueva.
 - La fila en inglés con Whisper y la de Parakeet en inglés son anteriores a vaciar la memoria de MLX tras cada frase; las demás de la voz clonada, posteriores.
 - El usuario aprobó el resultado con su voz real; estas medidas son de la voz sintética.
+
+### Transcripción parcial (cambio `improve-console-live-feedback`, cliente e2e, 2026-12-29)
+
+Mientras hablas, los STT rápidos transcriben lo que llevas dicho cada 0,7 s para mostrarlo; el LLM no lo recibe. Cinco turnos por fila, en español, con qwen3-4b y piper-es. Medianas en ms.
+
+| STT | `stt_ms` con | `stt_ms` sin | `total_ms` con | `total_ms` sin |
+|---|---|---|---|---|
+| cohere-nano | 318 | 491 | 1043 | 1182 |
+| parakeet-v3 | 382 | 1027 | 1277 | 1639 |
+| ribbon-1 | 426 | 381 | 1127 | 1002 |
+| qwen3-asr-1.7b | 1122 | 2449 | 1763 | 3084 |
+| cohere-nano, con una tarea en segundo plano (3 turnos) | 293 | 364 | 1081 | 1164 |
+
+- No encarecen el STT más de 50 ms: el peor caso es Ribbon, que corre en CPU (+45).
+- Los de MLX salen más rápidos con parciales. No se investigó la causa y hay una sola ronda por fila, siempre con parciales primero: léelo como «no empeora», no como una mejora garantizada.
+- Whisper no los usa (tarda ~1 s por transcripción). Con una voz clonada se desactivan en los STT de MLX, que comparten GPU con ella.
 
 ## Problemas conocidos
 

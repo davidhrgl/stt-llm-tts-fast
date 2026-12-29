@@ -129,6 +129,11 @@ def _error(status_code: int, message: str) -> HTTPException:
     return HTTPException(status_code=status_code, detail={"message": message})
 
 
+def _check_cloning_model(model: str | None) -> None:
+    if model is not None and registry.get_cloning_model(model) is None:
+        raise _error(422, f"No existe el modelo de clonación '{model}'")
+
+
 def _find_voice(voice_id: str) -> voices.Voice:
     try:
         return voices.get_voice(voice_id)
@@ -147,14 +152,16 @@ async def post_voice(
     name: str = Form(""),
     transcript: str = Form(""),
     consent: bool = Form(False),
+    model: str = Form(voices.DEFAULT_CLONING_MODEL),
 ):
     """Crea una voz a partir de un fragmento; sin `transcript`, la obtiene con Whisper."""
+    _check_cloning_model(model)
     data = await audio.read(voices.MAX_BYTES + 1)
     if len(data) > voices.MAX_BYTES:
         raise _error(413, f"El archivo es demasiado grande: máximo {voices.MAX_BYTES >> 20} MB")
     try:
         voice = await asyncio.to_thread(
-            voices.create_voice, name, data, transcript, consent=consent
+            voices.create_voice, name, data, transcript, consent=consent, model=model
         )
     except voices.VoiceError as err:
         raise _error(422, str(err)) from err
@@ -166,11 +173,13 @@ async def patch_voice(
     voice_id: str,
     name: str | None = Body(None),
     transcript: str | None = Body(None),
+    model: str | None = Body(None),
 ):
-    """Corrige el nombre o la transcripción; se aplica en la siguiente sesión o prueba."""
+    """Corrige el nombre, la transcripción o el modelo; se aplica en la siguiente sesión o prueba."""
     _find_voice(voice_id)
+    _check_cloning_model(model)
     try:
-        return voices.update_voice(voice_id, name, transcript).to_dict()
+        return voices.update_voice(voice_id, name, transcript, model).to_dict()
     except voices.VoiceError as err:
         raise _error(422, str(err)) from err
 

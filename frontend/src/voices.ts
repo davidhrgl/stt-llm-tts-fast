@@ -1,11 +1,15 @@
 // Voces clonadas: llamadas a la API y lógica del formulario, sin DOM para poder probarla.
 
+import type { CloningModel } from "./catalog";
+
 export interface Voice {
   id: string;
   name: string;
   transcript: string;
   duration_seconds: number;
   created_at: string;
+  /** Id del modelo que la clona. */
+  model: string;
 }
 
 export const MIN_SECS = 5;
@@ -67,6 +71,7 @@ export interface Draft {
   transcript: string;
   consent: boolean;
   audio: Blob | null;
+  model: string;
 }
 
 /** Qué falta para poder crear la voz, o null si está completa. */
@@ -110,6 +115,18 @@ export function formatClock(secs: number): string {
   return `0:${String(whole).padStart(2, "0")} / 0:${MAX_SECS}`;
 }
 
+export const modelName = (models: CloningModel[], id: string): string =>
+  models.find((m) => m.id === id)?.name ?? `${id} (ya no está en el catálogo)`;
+
+/** Lo que se dice bajo el selector: el motivo si no se puede usar, o su licencia. */
+export function modelInfo(models: CloningModel[], id: string): { text: string; problem: boolean } {
+  const model = models.find((m) => m.id === id);
+  if (!model) return { text: "", problem: false };
+  if (!model.available) return { text: `No se puede usar: ${model.reason ?? "no disponible"}`, problem: true };
+  const only = models.length === 1 ? " · Es el único disponible por ahora" : "";
+  return { text: `Licencia: ${model.license}${only}`, problem: false };
+}
+
 export function voiceDetail(voice: Voice): string {
   return `${voice.duration_seconds.toFixed(1).replace(".", ",")} s · «${voice.transcript}»`;
 }
@@ -150,10 +167,11 @@ export async function createVoice(draft: Draft): Promise<Voice> {
   form.append("name", draft.name);
   form.append("transcript", draft.transcript);
   form.append("consent", String(draft.consent));
+  if (draft.model) form.append("model", draft.model); // vacío: el modelo por defecto
   return (await request("/voices", { method: "POST", body: form })).json();
 }
 
-export const updateVoice = async (id: string, changes: { name: string; transcript: string }): Promise<Voice> =>
+export const updateVoice = async (id: string, changes: { name: string; transcript: string; model?: string }): Promise<Voice> =>
   (await request(`/voices/${id}`, json("PATCH", changes))).json();
 
 export async function deleteVoice(id: string): Promise<void> {

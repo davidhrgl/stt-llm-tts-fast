@@ -11,11 +11,13 @@ import {
   isDead,
   micErrorMessage,
   speechProblem,
+  modelInfo,
+  modelName,
   voiceDetail,
 } from "./voices";
 
 const draft = (changes: Partial<Draft> = {}): Draft => ({
-  name: "Mi voz", transcript: "", consent: true, audio: new Blob(["x"]), ...changes,
+  name: "Mi voz", transcript: "", consent: true, audio: new Blob(["x"]), model: "", ...changes,
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -36,7 +38,7 @@ describe("formulario", () => {
   });
 
   it("describe una voz", () => {
-    const voice = { id: "a", name: "A", transcript: "Hola.", duration_seconds: 12, created_at: "" };
+    const voice = { id: "a", name: "A", transcript: "Hola.", duration_seconds: 12, created_at: "", model: "m" };
     expect(voiceDetail(voice)).toBe("12,0 s · «Hola.»");
   });
 
@@ -89,5 +91,27 @@ describe("API", () => {
     await expect(deleteVoice("a")).rejects.toThrow("HTTP 502");
     vi.stubGlobal("fetch", async () => { throw new TypeError("Failed to fetch"); });
     await expect(listVoices()).rejects.toThrow("no responde");
+  });
+});
+
+describe("modelo de clonación", () => {
+  const model = {
+    id: "m", name: "Modelo M", license: "MIT", languages: ["es"], default: true, available: true, reason: null,
+  };
+
+  it("dice la licencia y si es el único", () => {
+    expect(modelInfo([model], "m").text).toBe("Licencia: MIT · Es el único disponible por ahora");
+    expect(modelInfo([model, { ...model, id: "n" }], "m").text).toBe("Licencia: MIT");
+    expect(modelInfo([], "").text).toBe("");
+  });
+
+  it("dice el motivo si no se puede usar", () => {
+    const info = modelInfo([{ ...model, available: false, reason: "Falta descargar" }], "m");
+    expect(info).toEqual({ text: "No se puede usar: Falta descargar", problem: true });
+  });
+
+  it("avisa de un modelo retirado", () => {
+    expect(modelName([model], "m")).toBe("Modelo M");
+    expect(modelName([model], "viejo")).toContain("ya no está");
   });
 });

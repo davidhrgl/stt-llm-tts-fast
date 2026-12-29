@@ -22,6 +22,8 @@ import numpy as np
 from loguru import logger
 
 VOICES_DIR = Path(__file__).resolve().parent.parent / "voices"
+# Vive aquí y no en `registry` porque también es el modelo de las voces guardadas sin él.
+DEFAULT_CLONING_MODEL = "qwen3-tts-0.6b"
 SAMPLE_RATE = 24000  # la frecuencia de Qwen3-TTS
 MIN_SECS, MAX_SECS = 5, 30
 MAX_BYTES = 20 * 1024 * 1024
@@ -53,6 +55,7 @@ class Voice:
     duration_seconds: float
     created_at: str
     consent_at: str
+    model: str = DEFAULT_CLONING_MODEL  # id en `registry.CLONING_MODELS`
 
     @property
     def reference(self) -> Path:
@@ -170,7 +173,14 @@ def _write_json(folder: Path, voice: Voice) -> None:
     partial.replace(folder / "voice.json")
 
 
-def create_voice(name: str, data: bytes, transcript: str = "", *, consent: bool) -> Voice:
+def create_voice(
+    name: str,
+    data: bytes,
+    transcript: str = "",
+    *,
+    consent: bool,
+    model: str = DEFAULT_CLONING_MODEL,
+) -> Voice:
     """Valida el fragmento y guarda la voz. Bloqueante: decodifica y puede transcribir."""
     if not consent:
         raise VoiceError("Confirma que la voz es tuya o que tienes permiso para usarla")
@@ -191,6 +201,7 @@ def create_voice(name: str, data: bytes, transcript: str = "", *, consent: bool)
         duration_seconds=round(len(samples) / SAMPLE_RATE, 1),
         created_at=now,
         consent_at=now,
+        model=model,
     )
     # Se escribe con otro nombre y se renombra: un fallo no deja una voz a medias.
     partial = VOICES_DIR / f".{voice.id}.part"
@@ -230,12 +241,19 @@ def list_voices() -> list[Voice]:
     return sorted(voices, key=lambda v: (v.created_at, v.id))
 
 
-def update_voice(voice_id: str, name: str | None = None, transcript: str | None = None) -> Voice:
+def update_voice(
+    voice_id: str,
+    name: str | None = None,
+    transcript: str | None = None,
+    model: str | None = None,
+) -> Voice:
     voice = get_voice(voice_id)
     if name is not None:
         voice = replace(voice, name=_clean_name(name))
     if transcript is not None:
         voice = replace(voice, transcript=_clean_transcript(transcript))
+    if model is not None:
+        voice = replace(voice, model=model)
     _write_json(VOICES_DIR / voice_id, voice)
     return voice
 

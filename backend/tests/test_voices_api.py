@@ -1,6 +1,8 @@
 """API de voces y opciones clonadas del catálogo, con la síntesis simulada."""
 
 import asyncio
+import json
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -50,7 +52,8 @@ def test_create_list_update_delete(client, voices_dir):
     response = create(client)
     assert response.status_code == 201
     voice = response.json()
-    assert voice.keys() == {"id", "name", "transcript", "duration_seconds", "created_at"}
+    assert voice.keys() == {"id", "name", "transcript", "duration_seconds", "created_at", "model"}
+    assert voice["model"] == voices.DEFAULT_CLONING_MODEL
     assert client.get("/voices").json() == [voice]
 
     url = f"/voices/{voice['id']}"
@@ -75,6 +78,52 @@ def test_rejections_say_what_to_fix(client, kwargs, status, message):
     assert response.status_code == status
     assert message in response.json()["detail"]["message"]
     assert client.get("/voices").json() == []
+
+
+def test_model_of_each_voice(client, ready, monkeypatch, voices_dir):
+    other = replace(registry.CLONING_MODELS[0], id="otro", name="Otro", repo="x/otro")
+    monkeypatch.setattr(registry, "CLONING_MODELS", [*registry.CLONING_MODELS, other])
+    assert create(client, model="no-existe").status_code == 422
+    assert client.get("/voices").json() == []
+
+    voice = create(client, model="otro").json()
+    url = f"/voices/{voice['id']}"
+    assert voice["model"] == "otro"
+    assert client.patch(url, json={"model": "no-existe"}).status_code == 422
+    assert client.get("/voices").json() == [voice]
+
+    used = []
+    monkeypatch.setattr(registry, "hf_local_path", lambda repo, filename=None: repo)
+    monkeypatch.setattr(
+        tts_qwen3, "synthesize_once", lambda path, *_: used.append(path) or np.zeros(9)
+    )
+    assert client.post(f"{url}/speech", json={"text": "Hola"}).status_code == 200
+    model = voices.DEFAULT_CLONING_MODEL
+    assert client.patch(url, json={"model": model}).json()["model"] == model
+    assert client.post(f"{url}/speech", json={"text": "Hola"}).status_code == 200
+    assert used == ["x/otro", registry.QWEN3_TTS_REPO]
+
+
+def test_voice_saved_without_model_or_with_a_removed_one(client, ready, voices_dir):
+    path = voices_dir / create(client).json()["id"] / "voice.json"
+    data = json.loads(path.read_text())
+    del data["model"]
+    path.write_text(json.dumps(data))
+    assert client.get("/voices").json()[0]["model"] == voices.DEFAULT_CLONING_MODEL
+    assert cloned(client)[0]["available"]
+
+    path.write_text(json.dumps({**data, "model": "retirado"}))
+    assert "elige otro" in cloned(client)[0]["reason"]
+    response = client.post(f"/voices/{data['id']}/speech", json={"text": "Hola"})
+    assert response.status_code == 503 and "elige otro" in response.json()["detail"]["message"]
+
+
+def test_cloning_models_in_the_catalog(client, ready, monkeypatch):
+    [model] = client.get("/models").json()["cloning"]
+    assert model["default"] and model["available"] and model["license"] == "Apache-2.0"
+    monkeypatch.setattr(registry, "hf_local_path", lambda repo, filename=None: None)
+    [model] = client.get("/models").json()["cloning"]
+    assert not model["available"] and "download_models" in model["reason"]
 
 
 def test_unknown_voice_is_404(client):

@@ -96,6 +96,10 @@
 
       <section class="tarjeta turnos" aria-labelledby="t-turnos">
         <h2 id="t-turnos">Latencia por turno</h2>
+        <div id="latency-charts" class="graficas" tabindex="0" role="group" aria-label="Gráficas de latencia por turno. Usa las flechas para recorrer los turnos"></div>
+        <p id="latency-live" class="solo-lector" role="status"></p>
+        <p class="leyenda"><span><i class="barra-meta"></i>En objetivo</span><span><i class="barra-sobre"></i>Sobre objetivo</span><span><i class="linea-objetivo"></i>Tiempo objetivo</span></p>
+        <p id="latency-empty" class="nota">Cada turno de la conversación añade una barra en cada gráfica.</p>
         <div class="desliza" tabindex="0" role="group" aria-labelledby="t-turnos">
           <table>
             <thead>
@@ -112,9 +116,10 @@
 
       <aside class="chat" aria-labelledby="t-chat">
         <h2 id="t-chat">Conversación</h2>
-        <ol id="transcript" aria-live="polite" tabindex="0" aria-labelledby="t-chat">
+        <ol id="transcript" tabindex="0" aria-labelledby="t-chat">
           <li class="vacio">Inicia una sesión y habla cuando el estado diga «Lista».</li>
         </ol>
+        <div id="chat-live" class="solo-lector" role="log"></div>
         <p id="active" hidden></p>
       </aside>
 
@@ -123,6 +128,7 @@
           <h2 id="t-clonar">Clonar una voz</h2>
           <p class="nota">Con un fragmento de 5 a 30 segundos se crea una voz que habla español e inglés. El audio no sale de este equipo.</p>
           <form id="clone-form">
+            <label><span>Modelo de clonación</span><select id="clone-model" aria-describedby="clone-model-info" disabled><button type="button"><selectedcontent></selectedcontent></button></select><small id="clone-model-info"></small></label>
             <p>Lee este texto con tu tono normal, en un sitio silencioso:</p>
             <blockquote id="clone-reading"></blockquote>
             <div class="acciones">
@@ -142,13 +148,14 @@
           <p id="clone-message" class="mensaje" role="status"></p>
         </section>
 
-        <section class="tarjeta" aria-labelledby="t-generar">
+        <section class="tarjeta generar" aria-labelledby="t-generar">
           <h2 id="t-generar">Generar audio</h2>
           <form id="speech-form">
             <div class="campos">
               <label><span>Voz</span><select id="speech-voice" disabled><button type="button"><selectedcontent></selectedcontent></button></select></label>
               <label><span>Idioma</span><select id="speech-language"><button type="button"><selectedcontent></selectedcontent></button><option value="es">Español</option><option value="en">English</option></select></label>
             </div>
+            <small id="speech-model"></small>
             <label><span>Texto</span><textarea id="speech-text" rows="5" aria-describedby="speech-count" placeholder="Escribe lo que quieres que diga tu voz"></textarea></label>
             <div class="acciones">
               <button id="speech-create" class="primario" type="submit" aria-describedby="speech-missing" disabled>Generar audio</button>
@@ -160,7 +167,7 @@
           <ul id="speech-results" class="lista" aria-label="Audios generados" hidden></ul>
         </section>
 
-        <section class="tarjeta" aria-labelledby="t-biblioteca">
+        <section class="tarjeta biblioteca" aria-labelledby="t-biblioteca">
           <h2 id="t-biblioteca">Biblioteca de voces</h2>
           <p id="library-empty" class="nota">Aún no hay voces. Graba o sube un fragmento en «Clonar una voz» para crear la primera.</p>
           <p id="library-message" class="mensaje" role="status"></p>

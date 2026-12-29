@@ -91,6 +91,8 @@ class ModelOption:
     warm_up: WarmUp | None = field(default=None, repr=False)
     # Solo LLM: delega de forma fiable en subagentes (medido, ver README del backend).
     supports_tasks: bool = False
+    # Solo STT: transcribe tan rápido que puede mostrar el texto mientras se habla.
+    supports_partials: bool = False
 
     def to_dict(self, available: bool, reason: str | None) -> dict[str, Any]:
         data = {
@@ -104,6 +106,8 @@ class ModelOption:
         }
         if self.category == "llm":
             data["supports_tasks"] = self.supports_tasks
+        if self.category == "stt":
+            data["supports_partials"] = self.supports_partials
         return data
 
 
@@ -496,6 +500,7 @@ OPTIONS += [
         check=mlx_check("mlx_qwen3_asr", QWEN3_ASR_REPOS["0.6b"]),
         create=qwen3_asr_factory(QWEN3_ASR_REPOS["0.6b"]),
         warm_up=segmented_stt_warm_up,
+        supports_partials=True,
     ),
     ModelOption(
         id="qwen3-asr-1.7b",
@@ -507,6 +512,7 @@ OPTIONS += [
         check=mlx_check("mlx_qwen3_asr", QWEN3_ASR_REPOS["1.7b"]),
         create=qwen3_asr_factory(QWEN3_ASR_REPOS["1.7b"]),
         warm_up=segmented_stt_warm_up,
+        supports_partials=True,
     ),
     ModelOption(
         id="parakeet-v3",
@@ -518,6 +524,7 @@ OPTIONS += [
         check=mlx_check("parakeet_mlx", PARAKEET_REPO, "model.safetensors"),
         create=parakeet_factory(PARAKEET_REPO),
         warm_up=segmented_stt_warm_up,
+        supports_partials=True,
     ),
     ModelOption(
         id="kokoro",
@@ -558,6 +565,7 @@ OPTIONS += [
         check=mlx_check("mlx_audio", COHERE_REPO),
         create=cohere_factory,
         warm_up=segmented_stt_warm_up,
+        supports_partials=True,
     ),
     ModelOption(
         id="orukeet",
@@ -569,6 +577,7 @@ OPTIONS += [
         check=mlx_check("parakeet_mlx", ORUKEET_REPO, "model.safetensors"),
         create=parakeet_factory(ORUKEET_REPO),
         warm_up=segmented_stt_warm_up,
+        supports_partials=True,
     ),
     ModelOption(
         id="ribbon-1",
@@ -580,6 +589,7 @@ OPTIONS += [
         check=local_files_check("sherpa_onnx", "Ribbon 1", [RIBBON_DIR / f for f in RIBBON_FILES]),
         create=ribbon_factory,
         warm_up=segmented_stt_warm_up,
+        supports_partials=True,
     ),
 ]
 
@@ -591,14 +601,62 @@ def voice_option_id(voice_id: str) -> str:
     return f"voice-{voice_id}"
 
 
-def cloned_voice_check(voice: voices.Voice) -> Callable[[], Awaitable[CheckResult]]:
-    async def check() -> CheckResult:
-        available, reason = await mlx_check("mlx_audio", QWEN3_TTS_REPO)()
+@dataclass(frozen=True)
+class CloningModel:
+    """Modelo que clona voces. Todos usan el motor de `app/tts_qwen3.py`."""
+
+    id: str
+    name: str
+    license: str
+    languages: tuple[str, ...]
+    repo: str
+
+    async def check(self) -> CheckResult:
+        available, reason = await mlx_check("mlx_audio", self.repo)()
         if not available:
             return available, reason
         # Sin esta carpeta el modelo carga, pero no puede usar el fragmento.
-        if hf_local_path(QWEN3_TTS_REPO, "speech_tokenizer/model.safetensors") is None:
-            return False, f"Descarga incompleta de '{QWEN3_TTS_REPO}': {DOWNLOAD_HINT}"
+        if hf_local_path(self.repo, "speech_tokenizer/model.safetensors") is None:
+            return False, f"Descarga incompleta de '{self.repo}': {DOWNLOAD_HINT}"
+        return True, None
+
+    def to_dict(self, available: bool, reason: str | None) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "license": self.license,
+            "languages": list(self.languages),
+            "default": self.id == voices.DEFAULT_CLONING_MODEL,
+            "available": available,
+            "reason": reason,
+        }
+
+
+# Para añadir otro: su entrada aquí, su revisión en `HF_REVISIONS` y su descarga en
+# `scripts/download_models.py`. La interfaz lo muestra sin más cambios.
+CLONING_MODELS: list[CloningModel] = [
+    CloningModel(
+        id=voices.DEFAULT_CLONING_MODEL,
+        name="Qwen3-TTS 0.6B Base (MLX, 8 bits)",
+        license="Apache-2.0",
+        languages=("es", "en"),
+        repo=QWEN3_TTS_REPO,
+    ),
+]
+
+
+def get_cloning_model(model_id: str) -> CloningModel | None:
+    return next((m for m in CLONING_MODELS if m.id == model_id), None)
+
+
+def cloned_voice_check(voice: voices.Voice) -> Callable[[], Awaitable[CheckResult]]:
+    async def check() -> CheckResult:
+        model = get_cloning_model(voice.model)
+        if model is None:
+            return False, "El modelo de esta voz ya no está en el catálogo: edítala y elige otro"
+        available, reason = await model.check()
+        if not available:
+            return available, reason
         if not voice.reference.exists():
             return False, "Falta el audio de esta voz: bórrala y créala de nuevo"
         return True, None
@@ -606,20 +664,26 @@ def cloned_voice_check(voice: voices.Voice) -> Callable[[], Awaitable[CheckResul
     return check
 
 
+def cloned_voice_model_path(voice: voices.Voice) -> str:
+    """Carpeta del modelo de la voz. Llamar solo si `cloned_voice_check` lo dio por bueno."""
+    return hf_local_path(get_cloning_model(voice.model).repo)
+
+
 def cloned_voice_option(voice: voices.Voice) -> ModelOption:
     def create(language: str):
         from app.tts_qwen3 import ClonedVoiceTTSService
 
         return ClonedVoiceTTSService(
-            model_path=hf_local_path(QWEN3_TTS_REPO), voice=voice, language=language
+            model_path=cloned_voice_model_path(voice), voice=voice, language=language
         )
 
+    model = get_cloning_model(voice.model)
     return ModelOption(
         id=voice_option_id(voice.id),
         category="tts",
         name=f"{voice.name} (clonada)",
-        license="Apache-2.0 · usar solo con tu voz o con permiso de su dueño",
-        languages=("es", "en"),
+        license=f"{model.license if model else 'Modelo retirado'} · usar solo con tu voz o con permiso de su dueño",
+        languages=model.languages if model else ("es", "en"),
         default_for=(),
         check=cloned_voice_check(voice),
         create=create,
@@ -662,6 +726,8 @@ async def catalog() -> dict[str, Any]:
             for o, (available, reason) in zip(current, results, strict=True)
             if o.category == cat
         ]
+    checks = await asyncio.gather(*(m.check() for m in CLONING_MODELS))
+    data["cloning"] = [m.to_dict(*c) for m, c in zip(CLONING_MODELS, checks, strict=True)]
     return data
 
 

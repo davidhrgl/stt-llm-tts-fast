@@ -30,7 +30,8 @@ from pipecat.utils.text.simple_text_aggregator import SimpleTextAggregator
 
 from app import charts
 from app.echo import EchoFilter, EchoReference
-from app.registry import Selection
+from app.registry import Selection, voice_option_id
+from app.stt_mlx import MLX_EXECUTOR
 from app.tasks import INSTRUCTIONS, TaskManager, warm_up_prompts
 
 SYSTEM_PROMPTS = {
@@ -58,11 +59,26 @@ def create_services(selection: Selection) -> Services:
     """Crea los servicios (Whisper y Piper cargan su modelo aquí)."""
     tts = selection.tts.create(selection.language)
     use_first_clause_aggregator(tts)
+    stt = selection.stt.create(selection.language)
+    if use_partials(selection, stt):
+        stt.partials = True
     return Services(
-        stt=selection.stt.create(selection.language),
+        stt=stt,
         llm=selection.llm.create(selection.language),
         tts=tts,
     )
+
+
+def use_partials(selection: Selection, stt: Any) -> bool:
+    """Si se transcribe mientras el usuario habla.
+
+    Una voz clonada usa el mismo hilo que los STT de MLX y esa combinación ya pierde
+    turnos: ahí no se añade más trabajo.
+    """
+    if not selection.stt.supports_partials:
+        return False
+    cloned = selection.tts.id.startswith(voice_option_id(""))
+    return not (cloned and stt.executor is MLX_EXECUTOR)
 
 
 # ---------------------------------------------------------------- calentamiento

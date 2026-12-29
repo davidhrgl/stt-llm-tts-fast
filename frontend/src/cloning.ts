@@ -1,5 +1,6 @@
 // Módulo «Clonación»: clonar una voz, biblioteca de voces y generar audio con ellas.
 
+import type { CloningModel } from "./catalog";
 import {
   type Draft,
   type Voice,
@@ -14,6 +15,8 @@ import {
   generateSpeech,
   listVoices,
   micErrorMessage,
+  modelInfo,
+  modelName,
   openRecordingMic,
   referenceUrl,
   speechProblem,
@@ -47,6 +50,8 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
   const create = $<HTMLButtonElement>("clone-create");
   const missing = $("clone-missing");
   const cloneMessage = $("clone-message");
+  const cloneModel = $<HTMLSelectElement>("clone-model");
+  const cloneModelInfo = $("clone-model-info");
   // Biblioteca
   const list = $<HTMLUListElement>("library-list");
   const empty = $("library-empty");
@@ -59,10 +64,12 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
   const speechCount = $("speech-count");
   const speechCreate = $<HTMLButtonElement>("speech-create");
   const speechMissing = $("speech-missing");
+  const speechModel = $("speech-model");
   const speechMessage = $("speech-message");
   const results = $<HTMLUListElement>("speech-results");
 
   let voices: Voice[] = [];
+  let models: CloningModel[] = [];
   let audio: Blob | null = null;
   let recorder: MediaRecorder | null = null;
   let busy = false; // una operación cada vez
@@ -75,7 +82,7 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
   // ---------------------------------------------------------------- estado
 
   const draft = (): Draft => ({
-    name: name.value, transcript: transcript.value, consent: consent.checked, audio,
+    name: name.value, transcript: transcript.value, consent: consent.checked, audio, model: cloneModel.value,
   });
 
   function render() {
@@ -88,6 +95,11 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
     create.disabled = busy || recording || problem !== null;
     missing.textContent = recording ? "" : (problem ?? "");
 
+    cloneModel.disabled = busy || recording || models.length === 0;
+    const info = modelInfo(models, cloneModel.value);
+    cloneModelInfo.textContent = info.text;
+    cloneModelInfo.classList.toggle("problema", info.problem);
+
     empty.hidden = voices.length > 0;
     list.hidden = voices.length === 0;
     list.querySelectorAll("button").forEach((b) => {
@@ -97,6 +109,8 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
     const why = speechProblem({
       voice: speechVoice.value, text: speechText.value, inSession, unavailable: unavailable(speechVoice.value),
     });
+    const speaker = voices.find((v) => v.id === speechVoice.value);
+    speechModel.textContent = speaker && models.length ? `Modelo: ${modelName(models, speaker.model)}` : "";
     speechVoice.disabled = busy || voices.length === 0;
     speechLanguage.disabled = busy;
     speechCreate.disabled = busy || recording || why !== null;
@@ -123,6 +137,17 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
     }
     busy = false;
     render();
+  }
+
+  function modelOptions(chosen: string): HTMLOptionElement[] {
+    const options = models.map((m) => new Option(m.name, m.id, m.id === chosen, m.id === chosen));
+    // Una voz puede usar un modelo que ya se retiró: se ve cuál era, pero no se puede elegir.
+    if (chosen && !models.some((m) => m.id === chosen)) {
+      const removed = new Option(modelName(models, chosen), chosen, true, true);
+      removed.disabled = true;
+      options.push(removed);
+    }
+    return options;
   }
 
   async function refresh() {
@@ -242,7 +267,7 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
     return el;
   }
 
-  function field(label: string, control: HTMLInputElement | HTMLTextAreaElement): HTMLLabelElement {
+  function field(label: string, control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement): HTMLLabelElement {
     const el = document.createElement("label");
     const text = document.createElement("span");
     text.textContent = label;
@@ -257,6 +282,8 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
     title.textContent = voice.name;
     const detail = document.createElement("small");
     detail.textContent = voiceDetail(voice);
+    const engine = document.createElement("small");
+    if (models.length) engine.textContent = `Modelo: ${modelName(models, voice.model)}`;
     const original = document.createElement("audio");
     original.controls = true;
     original.preload = "none";
@@ -283,17 +310,28 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
     text.rows = 3;
     text.maxLength = 1000;
     text.value = voice.transcript;
-    editor.append(field("Nombre", newName), field("Lo que dice el audio", text), button("Guardar", voice));
+    const model = document.createElement("select");
+    // Igual que en index.html: el botón es el que permite darle estilo.
+    model.innerHTML = '<button type="button"><selectedcontent></selectedcontent></button>';
+    model.append(...modelOptions(voice.model));
+    editor.append(
+      field("Nombre", newName), field("Lo que dice el audio", text), field("Modelo de clonación", model),
+    );
+    editor.append(button("Guardar", voice));
     editor.addEventListener("submit", (e) => {
       e.preventDefault();
       void run(libraryMessage, "Guardando…", async () => {
-        await updateVoice(voice.id, { name: newName.value, transcript: text.value });
+        await updateVoice(voice.id, {
+          name: newName.value, transcript: text.value,
+          // Sin cambios no se envía: el de una voz con un modelo retirado se rechazaría.
+          model: model.value && model.value !== voice.model ? model.value : undefined,
+        });
         await refresh();
         await onChange();
         return "Cambios guardados.";
       });
     });
-    li.append(title, detail, original, actions, editor);
+    li.append(title, detail, engine, original, actions, editor);
     return li;
   }
 
@@ -390,6 +428,17 @@ export function initCloning({ unavailable, onChange, onUse, onBusy }: Options) {
     render,
     setSession(active: boolean) {
       inSession = active;
+      render();
+    },
+    /** Modelos del catálogo; se conserva el elegido. */
+    setModels(next: CloningModel[]) {
+      if (JSON.stringify(next) === JSON.stringify(models)) return; // no cerrar lo que esté editando
+      const chosen = models.length ? cloneModel.value : "";
+      models = next;
+      const id = models.some((m) => m.id === chosen) ? chosen : (models.find((m) => m.default)?.id ?? "");
+      cloneModel.querySelectorAll("option").forEach((o) => o.remove());
+      cloneModel.append(...modelOptions(id));
+      list.replaceChildren(...voices.map(card));
       render();
     },
     /** Al salir del módulo no debe quedar nada sonando ni grabando. */

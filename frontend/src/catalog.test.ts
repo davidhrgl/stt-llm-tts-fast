@@ -31,6 +31,7 @@ const catalog: Catalog = {
     es: { stt: "whisper-small", llm: "qwen3-1.7b", tts: "piper-es" },
     en: { stt: "whisper-small", llm: "qwen3-1.7b", tts: "piper-en" },
   },
+  cloning: [],
   stt: [model("whisper-small", ["es", "en"])],
   llm: [
     model("qwen3-1.7b", ["es", "en"]),

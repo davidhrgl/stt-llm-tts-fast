@@ -145,6 +145,7 @@ async def main():
     channel = pc.createDataChannel("chat")
     received_audio = {"frames": 0}
     metrics = []
+    partials = {"n": 0}
 
     @pc.on("track")
     def on_track(track):
@@ -165,7 +166,7 @@ async def main():
 
     @channel.on("open")
     def on_open():
-        channel.send(json.dumps({"label": "rtvi-ai", "type": "client-ready", "id": str(uuid.uuid4()), "data": {"version": "1.0.0"}}))
+        channel.send(json.dumps({"label": "rtvi-ai", "type": "client-ready", "id": str(uuid.uuid4()), "data": {"version": "2.0.0"}}))
 
     @channel.on("message")
     def on_message(message):
@@ -179,11 +180,14 @@ async def main():
             step = data["steps"][-1] if data["steps"] else {}
             print(f"TAREA {data['id']} «{data['title']}» {data['state']}", step.get("label", ""),
                   step.get("state", ""), data["error"] or "", (data["chart"] or {}).get("url", ""))
-        elif kind == "user-transcription" and data.get("final"):
-            print("USUARIO:", data.get("text"))
+        elif kind == "user-transcription":
+            partials["n"] += not data.get("final")
+            print("USUARIO:" if data.get("final") else "  parcial:", data.get("text"))
         elif kind == "bot-output":
             if data.get("spoken_status", "new") == "new" and data.get("text", "").strip():
                 print("AGENTE:", data["text"].strip())
+            elif data.get("spoken_status") == "completed":
+                print("  dicho:", data["text"].strip())
         elif kind in ("bot-started-speaking", "bot-stopped-speaking", "bot-ready"):
             print("·", kind)
 
@@ -219,7 +223,7 @@ async def main():
                 await asyncio.sleep(0.05)
         await asyncio.sleep(args.wait)
 
-    print(f"Audio recibido: {received_audio['frames']} frames · turnos medidos: {len(metrics)}")
+    print(f"Audio recibido: {received_audio['frames']} frames · turnos medidos: {len(metrics)} · parciales: {partials['n']}")
     complete = [m for m in metrics if m.get("complete")]
     if complete:
         medians = {

@@ -106,7 +106,7 @@ def synthesize_once(model_path: str, voice: Voice, text: str, language: str) -> 
 class ClonedVoiceTTSService(TTSService):
     def __init__(self, *, model_path: str, voice: Voice, language: str, **kwargs: Any):
         super().__init__(
-            settings=TTSSettings(model="qwen3-tts-0.6b", voice=voice.id, language=None), **kwargs
+            settings=TTSSettings(model=voice.model, voice=voice.id, language=None), **kwargs
         )
         self._language = language
         self._cloner = MLX_EXECUTOR.submit(self._load, model_path, voice).result()

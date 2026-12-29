@@ -97,7 +97,7 @@ TOOL_TEXT = {
 }
 SPEECH = {
     "es": {
-        "started": "Voy a revisarlo: {title}. Te aviso en cuanto lo tenga.",
+        "started": "Voy a revisarlo y te aviso.",
         "full": "Ya tengo tres tareas en marcha. Espera a que termine alguna y me lo vuelves a pedir.",
         "done": "Ya tengo el resultado de {title}. {summary}",
         "chart": "Ya tengo el resultado de {title}, con un gráfico en pantalla. {summary}",
@@ -105,7 +105,7 @@ SPEECH = {
         "context": "Datos de la tarea «{title}», ya contada al usuario. Úsalos si pregunta más: {data}",
     },
     "en": {
-        "started": "I'm on it: {title}. I'll let you know as soon as it's ready.",
+        "started": "I'll check and let you know.",
         "full": "I already have three tasks running. Wait for one to finish and ask me again.",
         "done": "I have the result for {title}. {summary}",
         "chart": "I have the result for {title}, with a chart on screen. {summary}",
@@ -260,7 +260,7 @@ class TaskManager:
         words = last_user_words(params.context.get_messages())
         title = str(params.arguments.get("title") or words).strip().rstrip(".")[:60]
         task = self.start(title, TOOL_TEXT[self._language]["request"].format(title=title, words=words))
-        speech = self._speech["started"].format(title=title) if task else self._speech["full"]
+        speech = self._speech["started"] if task else self._speech["full"]
         if self._timer is not None:
             self._timer.delegated()
         # El aviso lo dice el código: el modelo no siempre avisa por su cuenta.

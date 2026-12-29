@@ -39,10 +39,19 @@ API_PORT=8010 WEB_PORT=5180 npm run dev
 
 4. El botón redondo del micrófono lo silencia y lo reactiva. Solo funciona con la sesión lista y cada sesión empieza con el micrófono activo. Si lo silencias a mitad de una frase, el agente responde a lo que ya habías dicho.
 
+### Conversación como dictado
+
+El texto se escribe mientras se habla ([`src/dictation.ts`](src/dictation.ts)):
+
+- **Lo que dices:** aparece durante la frase con los STT rápidos y se corrige al llegar la transcripción definitiva. Con Whisper, y con una voz clonada junto a un STT de MLX, se ve «Escuchando…» y el texto se escribe al terminar. Bajo el selector de STT se indica cuál es el caso.
+- **Lo que dice el agente:** avanza al ritmo estimado de su voz y se ajusta al terminar de sonar cada frase. Si lo interrumpes, queda solo lo que alcanzó a decir.
+- Si subes a releer, la lista no se mueve. Los lectores de pantalla anuncian cada mensaje completo, una vez. Con movimiento reducido el texto no se anima.
+
 ### Clonación
 
 La barra lateral tiene dos módulos: **Voz** (`#voz`), la conversación, y **Clonación** (`#clonacion`). Cambiar de uno a otro no corta la conversación, pero mientras dura no se puede generar audio.
 
+- **Modelo de clonación:** se elige al clonar y se cambia al editar la voz. Hoy solo está Qwen3-TTS 0.6B; los que se añadan al catálogo del backend aparecen solos.
 - **Clonar una voz:** graba leyendo el texto propuesto (se para solo a los 30 s) o sube un archivo. Si dejas vacío el texto del audio, se transcribe solo y se abre para que lo corrijas. Pide un nombre y confirmar que tienes permiso.
 - **Generar audio:** hasta 1000 caracteres. Los resultados se escuchan y descargan en WAV; se pierden al recargar la página.
 - **Biblioteca de voces:** el fragmento original, editar nombre y texto, borrar, y **Usar en conversación**, que abre «Voz» con esa voz elegida como TTS.
@@ -67,7 +76,19 @@ Solo funciona con un LLM que admita tareas (Qwen3 4B). Con otro, el selector y e
 
 ### Latencia
 
-Las tarjetas muestran la mediana de los turnos completos de la sesión. La tabla detalla cada turno y su última fila repite la mediana. Junto al total hay una etiqueta:
+Las tarjetas muestran la mediana de los turnos completos de la sesión.
+
+Las gráficas ([`src/latency-chart.ts`](src/latency-chart.ts)) añaden una barra por turno y conservan los últimos 20. La línea discontinua es el objetivo de cada medida; las barras que lo superan van en violeta y rayadas. Con el puntero o las flechas del teclado se ve la diferencia de cada turno.
+
+| Medida | Objetivo |
+|---|---|
+| Fin de turno | 350 ms |
+| STT | 350 ms |
+| LLM 1er token | 150 ms |
+| TTS 1er audio | 300 ms |
+| Total | 800 ms (fin de turno y STT ocurren a la vez) |
+
+Los objetivos están en `GOALS`, en [`src/catalog.ts`](src/catalog.ts). La tabla detalla cada turno y su última fila repite la mediana. Junto al total hay una etiqueta:
 
 | Etiqueta | Significado |
 |---|---|
@@ -103,7 +124,7 @@ npm test
 npm run typecheck
 ```
 
-Las pruebas cubren la lógica sin DOM: catálogo, mediana y meta de 800 ms ([`src/catalog.ts`](src/catalog.ts)), textos de estado y etiquetas ([`src/view.ts`](src/view.ts)), elección del modo ([`src/theme.ts`](src/theme.ts)), tareas ([`src/tasks.ts`](src/tasks.ts)), voces clonadas ([`src/voices.ts`](src/voices.ts)) y análisis de la voz ([`src/voice-level.ts`](src/voice-level.ts)).
+Las pruebas cubren la lógica sin DOM: catálogo, mediana y objetivos ([`src/catalog.ts`](src/catalog.ts)), dictado ([`src/dictation.ts`](src/dictation.ts)), gráficas de latencia ([`src/latency-chart.ts`](src/latency-chart.ts)), textos de estado y etiquetas ([`src/view.ts`](src/view.ts)), elección del modo ([`src/theme.ts`](src/theme.ts)), tareas ([`src/tasks.ts`](src/tasks.ts)), voces clonadas ([`src/voices.ts`](src/voices.ts)) y análisis de la voz ([`src/voice-level.ts`](src/voice-level.ts)).
 
 ## Coste de la banda
 

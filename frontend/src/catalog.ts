@@ -20,6 +20,18 @@ export interface ModelInfo {
   reason: string | null;
   /** Solo en los LLM: si puede delegar en subagentes. */
   supports_tasks?: boolean;
+  /** Solo en los STT: si puede mostrar el texto mientras se habla. */
+  supports_partials?: boolean;
+}
+
+export interface CloningModel {
+  id: string;
+  name: string;
+  license: string;
+  languages: string[];
+  default: boolean;
+  available: boolean;
+  reason: string | null;
 }
 
 export interface Catalog {
@@ -28,6 +40,7 @@ export interface Catalog {
   stt: ModelInfo[];
   llm: ModelInfo[];
   tts: ModelInfo[];
+  cloning: CloningModel[];
 }
 
 export interface Selection {
@@ -97,6 +110,15 @@ export const MEASURES = [
   "total_ms",
 ] as const;
 export type Measure = (typeof MEASURES)[number];
+
+/** Objetivo de cada medida. Fin de turno y STT ocurren en paralelo: 350 + 150 + 300 = 800. */
+export const GOALS: Record<Measure, number> = {
+  turn_detection_ms: 350,
+  stt_ms: 350,
+  llm_ttft_ms: 150,
+  tts_ttfb_ms: 300,
+  total_ms: GOAL_MS,
+};
 
 export interface TurnMetrics {
   type: "turn-metrics";

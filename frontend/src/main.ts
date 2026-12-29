@@ -1,4 +1,4 @@
-import { PipecatClient } from "@pipecat-ai/client-js";
+import { type BotOutputData, PipecatClient } from "@pipecat-ai/client-js";
 import { SmallWebRTCTransport, WavMediaManager } from "@pipecat-ai/small-webrtc-transport";
 import {
   CATEGORIES,
@@ -15,6 +15,8 @@ import {
   selectionProblem,
 } from "./catalog";
 import { initCloning } from "./cloning";
+import { FINAL_MS, PARTIAL_MS, SpeechWriter, TextWriter, join } from "./dictation";
+import { initLatencyChart } from "./latency-chart";
 import { startMobius } from "./mobius";
 import { MODULES, type Module, moduleFrom } from "./modules";
 import {
@@ -62,6 +64,7 @@ const ui = {
   toggle: $<HTMLButtonElement>("toggle"),
   active: $<HTMLParagraphElement>("active"),
   transcript: $<HTMLOListElement>("transcript"),
+  chatLive: $<HTMLDivElement>("chat-live"),
   turns: $<HTMLTableSectionElement>("turns"),
   summary: $<HTMLTableRowElement>("summary"),
   summaryTitle: $<HTMLHeadingElement>("summary-title"),
@@ -80,11 +83,11 @@ let client: PipecatClient | null = null;
 let status: Status = "disconnected";
 let turns: TurnMetrics[] = [];
 let tasks: Task[] = [];
-let botLine: HTMLLIElement | null = null;
 let botSpeaking = false;
 let muted = false;
 let generating = false; // el módulo de clonación está usando la GPU
 const voiceMeter = new VoiceMeter();
+const latencyChart = initLatencyChart($("latency-charts"), $("latency-live"), $("latency-empty"));
 
 // ------------------------------------------------------------------ estado general
 
@@ -96,7 +99,8 @@ function setStatus(next: Status) {
   if (next !== "ready") {
     botSpeaking = false;
     muted = false;
-    endBotReply();
+    closeUserMessage();
+    closeAgentMessage();
   }
   if (next === "disconnected" || next === "error") voiceMeter.stop();
   renderVoice();
@@ -165,6 +169,8 @@ function renderInfo(category: Category) {
   info.classList.toggle("problema", Boolean(view?.why));
   info.textContent = view?.why ? `No se puede usar: ${view.why}` : model ? `Licencia: ${model.license}` : "";
   if (category === "llm" && model && !view?.why && !model.supports_tasks) info.textContent += " · No admite tareas";
+  if (category === "stt" && model && !view?.why)
+    info.textContent += model.supports_partials ? " · Escribe mientras hablas" : " · Escribe al terminar de hablar";
   if (category === "llm") renderTasks();
   if (view?.why) info.insertAdjacentHTML("afterbegin", '<svg class="ico" aria-hidden="true"><use href="#i-aviso" /></svg>');
 }
@@ -188,6 +194,7 @@ async function loadCatalog() {
     catalog = (await response.json()) as Catalog;
   } catch (err) {
     catalog = null;
+    cloning.setModels([]);
     showError(`No se pudo cargar el catálogo del backend (${String(err)}). ¿Está en marcha la API?`);
     setStatus("error");
     return;
@@ -199,6 +206,7 @@ async function loadCatalog() {
   );
   ui.language.value = defaultLanguage(catalog);
   applyLanguage(ui.language.value);
+  cloning.setModels(catalog.cloning);
   setStatus("disconnected"); // también pone al día el módulo de clonación
 }
 
@@ -207,6 +215,7 @@ async function reloadVoices() {
   const response = await fetch("/models");
   if (!response.ok) throw new Error(`No se pudo actualizar el catálogo (HTTP ${response.status})`);
   catalog = (await response.json()) as Catalog;
+  cloning.setModels(catalog.cloning);
   const options = optionsFor(catalog, "tts", ui.language.value);
   const chosen = ui.selects.tts.value;
   const usable = options.some((o) => o.id === chosen && !o.disabled);
@@ -227,10 +236,14 @@ for (const c of CATEGORIES) {
 // ------------------------------------------------------------------ conversación
 
 function clearConversation() {
+  closeUserMessage();
+  closeAgentMessage();
+  dropped.clear();
   ui.transcript.replaceChildren();
+  ui.chatLive.replaceChildren();
   ui.turns.replaceChildren();
   turns = [];
-  botLine = null;
+  latencyChart.update(turns);
   renderSummary();
   tasks = [];
   ui.tasks.replaceChildren();
@@ -238,26 +251,158 @@ function clearConversation() {
   renderTasks();
 }
 
-function addLine(role: "user" | "bot", text: string): HTMLLIElement {
-  ui.transcript.querySelector(".vacio")?.remove();
+/** Cambia la conversación sin moverla si el usuario subió a releer. */
+function keepScroll(change: () => void) {
+  const box = ui.transcript;
+  const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  change();
+  if (atEnd) box.scrollTop = box.scrollHeight;
+}
+
+function addLine(role: "user" | "bot"): HTMLLIElement {
   const li = document.createElement("li");
   li.className = role === "user" ? "yo" : "";
-  li.textContent = text;
-  ui.transcript.append(li);
-  ui.transcript.scrollTop = ui.transcript.scrollHeight;
+  keepScroll(() => {
+    ui.transcript.querySelector(".vacio")?.remove();
+    ui.transcript.append(li);
+  });
   return li;
 }
 
-function addBotText(text: string) {
-  if (!botLine) botLine = addLine("bot", text.trim());
-  else botLine.textContent = `${botLine.textContent} ${text.trim()}`;
-  botLine.classList.add("respondiendo");
-  ui.transcript.scrollTop = ui.transcript.scrollHeight;
+/** Línea que se escribe poco a poco: los lectores de pantalla la ignoran hasta que se completa. */
+function addDictation(role: "user" | "bot"): HTMLLIElement {
+  const li = addLine(role);
+  li.classList.add("escribiendo");
+  li.setAttribute("aria-hidden", "true");
+  return li;
 }
 
-/** Quita el cursor del mensaje que el agente estaba diciendo. */
-function endBotReply() {
-  ui.transcript.querySelector(".respondiendo")?.classList.remove("respondiendo");
+function endDictation(li: HTMLLIElement, text: string) {
+  li.classList.remove("escribiendo", "escuchando");
+  li.removeAttribute("aria-hidden");
+  if (!text) li.remove();
+  else keepScroll(() => (li.textContent = text));
+}
+
+/** Anuncia un mensaje completo, una sola vez. */
+function announce(who: string, text: string) {
+  if (!text) return;
+  const p = document.createElement("p");
+  p.textContent = `${who}: ${text}`;
+  ui.chatLive.append(p);
+  while (ui.chatLive.childElementCount > 4) ui.chatLive.firstElementChild!.remove();
+}
+
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+let userMessage: { li: HTMLLIElement; writer: TextWriter; final: string } | null = null;
+let silenceTimer = 0;
+
+function openUserMessage() {
+  clearTimeout(silenceTimer);
+  if (userMessage?.final) closeUserMessage();
+  if (userMessage) return;
+  userMessage = { li: addDictation("user"), writer: new TextWriter(), final: "" };
+  userMessage.li.classList.add("escuchando");
+  keepScroll(() => (userMessage!.li.textContent = "Escuchando…"));
+}
+
+/** Se detectó voz, pero puede que no hubiera palabras. */
+function discardUserMessageIfSilent() {
+  clearTimeout(silenceTimer);
+  silenceTimer = window.setTimeout(() => {
+    if (userMessage && !userMessage.final) closeUserMessage();
+  }, 5000);
+}
+
+/** Un turno puede traer varias transcripciones definitivas: van en el mismo mensaje. */
+function addUserText(text: string, final: boolean) {
+  if (!text.trim() || (!final && reducedMotion.matches)) return;
+  if (!userMessage) {
+    if (!final) return;
+    openUserMessage(); // llegó tarde, con el agente ya hablando
+  }
+  const message = userMessage!;
+  if (final) message.final = join(message.final, text);
+  message.writer.set(
+    final ? message.final : join(message.final, text),
+    performance.now(),
+    reducedMotion.matches ? 1 : final ? FINAL_MS : PARTIAL_MS,
+  );
+  startPainting();
+}
+
+/** Deja la transcripción definitiva; sin ella no hubo palabras y el mensaje se quita. */
+function closeUserMessage() {
+  clearTimeout(silenceTimer);
+  if (!userMessage) return;
+  endDictation(userMessage.li, userMessage.final);
+  announce("Tú", userMessage.final);
+  userMessage = null;
+}
+
+let agentMessage: { li: HTMLLIElement; writer: SpeechWriter; announced: number } | null = null;
+let agentRate: number | undefined; // cada voz habla a su ritmo: se conserva entre mensajes
+const dropped = new Set<number>(); // frases interrumpidas: sus avisos pueden llegar tarde
+
+function addAgentText(data: BotOutputData) {
+  const id = data.segment_id ?? -1;
+  const status = data.spoken_status ?? "new";
+  if (!data.text.trim() || dropped.has(id)) return;
+  const now = performance.now();
+  if (!agentMessage) agentMessage = { li: addDictation("bot"), writer: new SpeechWriter(agentRate), announced: 0 };
+  const { writer } = agentMessage;
+  writer.add(id, data.text, now, data.will_be_spoken !== false);
+  if (status === "in-progress") writer.progress(id, data.spoken_progress?.accumulated_text ?? "", now);
+  if (status === "completed") writer.complete(id, now);
+  agentRate = writer.rate;
+  startPainting();
+}
+
+/** Lo que quede sin decir no se muestra. */
+function closeAgentMessage() {
+  if (!agentMessage) return;
+  const { li, writer, announced } = agentMessage;
+  const now = performance.now();
+  for (const id of writer.interrupt(now)) dropped.add(id);
+  const text = writer.read(now);
+  endDictation(li, text);
+  announce("Agente", text.slice(announced).trim());
+  agentMessage = null;
+}
+
+let painting = false;
+
+function startPainting() {
+  if (painting) return;
+  painting = true;
+  requestAnimationFrame(paint);
+}
+
+/** Un solo bucle para los dos mensajes, en marcha solo mientras quede algo por escribir. */
+function paint() {
+  const now = performance.now();
+  const write = (li: HTMLLIElement, text: string) => {
+    if (!text || li.textContent === text) return;
+    li.classList.remove("escuchando");
+    keepScroll(() => (li.textContent = text));
+  };
+  if (userMessage) write(userMessage.li, userMessage.writer.read(now));
+  if (agentMessage) {
+    const { li, writer } = agentMessage;
+    const text = writer.read(now, reducedMotion.matches);
+    write(li, text);
+    const ended = !writer.pending && !botSpeaking;
+    li.classList.toggle("escribiendo", !ended);
+    if (ended) {
+      // Sigue abierto: si solo fue una pausa de la voz, la respuesta continúa aquí.
+      li.removeAttribute("aria-hidden");
+      announce("Agente", text.slice(agentMessage.announced).trim());
+      agentMessage.announced = text.length;
+    }
+  }
+  painting = Boolean(userMessage?.writer.pending || agentMessage?.writer.pending);
+  if (painting) requestAnimationFrame(paint);
 }
 
 // ------------------------------------------------------------------ tareas
@@ -339,7 +484,7 @@ function fillTaskCard(card: HTMLLIElement, task: Task, inSession: boolean) {
 /** El gráfico entra en la conversación cuando el agente empieza a contarlo. */
 function addChart(task: Task) {
   const chart = task.chart!;
-  const li = addLine("bot", "");
+  const li = addLine("bot");
   li.className = "grafico";
   const link = document.createElement("a");
   link.href = chart.url;
@@ -349,21 +494,21 @@ function addChart(task: Task) {
   image.alt = chart.alt;
   image.width = 1280;
   image.height = 768;
-  image.onload = () => (ui.transcript.scrollTop = ui.transcript.scrollHeight);
-  image.onerror = () => link.remove(); // quedan el título y la interpretación
+    image.onerror = () => link.remove(); // quedan el título y la interpretación
   image.src = chart.url;
   link.append(image);
   const title = document.createElement("b");
   title.textContent = chart.title;
   const text = document.createElement("p");
   text.textContent = chart.interpretation;
-  li.append(link, title, text);
+  keepScroll(() => li.append(link, title, text)); // la imagen ya reserva su alto
 }
 
 // ------------------------------------------------------------------ métricas
 
 function addTurn(turn: TurnMetrics) {
   turns.push(turn);
+  latencyChart.update(turns);
   const goal = goalStatus(turn);
   const row = document.createElement("tr");
   if (goal === "incomplete") row.className = "tenue";
@@ -456,38 +601,41 @@ async function start() {
       onUserStartedSpeaking: () => {
         if (client !== current) return;
         voiceMeter.userSpeaking = true;
-        botLine = null;
-        endBotReply();
+        closeAgentMessage();
+        openUserMessage();
       },
       onUserStoppedSpeaking: () => {
-        if (client === current) voiceMeter.userSpeaking = false;
+        if (client !== current) return;
+        voiceMeter.userSpeaking = false;
+        discardUserMessageIfSilent();
       },
       onBotStartedSpeaking: () => {
         if (client !== current) return;
         botSpeaking = voiceMeter.agentSpeaking = true;
+        closeUserMessage();
         renderVoice();
       },
       onBotStoppedSpeaking: () => {
         if (client !== current) return;
         botSpeaking = voiceMeter.agentSpeaking = false;
-        endBotReply();
+        agentMessage?.writer.silence(performance.now());
+        startPainting(); // quita el cursor cuando termine de escribirse
         renderVoice();
       },
       onUserTranscript: (data) => {
         if (client !== current) return;
-        if (data.final && data.text.trim()) addLine("user", data.text.trim());
+        addUserText(data.text, data.final);
       },
       onBotOutput: (data) => {
         if (client !== current) return;
-        if ((data.spoken_status ?? "new") === "new" && data.text.trim()) addBotText(data.text);
+        addAgentText(data);
       },
       onServerMessage: (data) => {
         if (client !== current) return;
         if (isTurnMetrics(data)) addTurn(data);
         else if (isTask(data)) updateTask(data);
         else if (isTaskNotice(data)) {
-          botLine = null; // lo que diga ahora no continúa su respuesta anterior
-          endBotReply();
+          closeAgentMessage(); // lo que diga ahora no continúa su respuesta anterior
         }
       },
       onDisconnected: () => {
