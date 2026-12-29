@@ -14,7 +14,9 @@ import {
   optionsFor,
   selectionProblem,
 } from "./catalog";
+import { initCloning } from "./cloning";
 import { startMobius } from "./mobius";
+import { MODULES, type Module, moduleFrom } from "./modules";
 import {
   type Task,
   emptyLabel,
@@ -39,6 +41,7 @@ import {
   voiceNotice,
 } from "./view";
 import { VoiceMeter } from "./voice-level";
+import { optionId } from "./voices";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -80,6 +83,7 @@ let tasks: Task[] = [];
 let botLine: HTMLLIElement | null = null;
 let botSpeaking = false;
 let muted = false;
+let generating = false; // el módulo de clonación está usando la GPU
 const voiceMeter = new VoiceMeter();
 
 // ------------------------------------------------------------------ estado general
@@ -100,6 +104,7 @@ function setStatus(next: Status) {
   const inSession = next === "connecting" || next === "ready";
   ui.language.disabled = inSession || !catalog;
   for (const c of CATEGORIES) ui.selects[c].disabled = inSession || !catalog;
+  cloning.setSession(inSession);
   ui.toggle.dataset.active = String(inSession);
   ui.toggle.textContent = inSession ? "Terminar" : "Iniciar conversación";
   updateToggle();
@@ -132,7 +137,8 @@ function currentSelection(): Selection {
 function updateToggle() {
   const inSession = status === "connecting" || status === "ready";
   const problem = catalog ? selectionProblem(catalog, currentSelection()) : { category: "stt", why: "" };
-  ui.toggle.disabled = !inSession && (catalog === null || problem !== null);
+  ui.toggle.disabled = !inSession && (catalog === null || problem !== null || generating);
+  ui.toggle.title = !inSession && generating ? "Espera a que termine de generarse el audio en Clonación" : "";
 }
 
 // ------------------------------------------------------------------ selectores
@@ -193,7 +199,21 @@ async function loadCatalog() {
   );
   ui.language.value = defaultLanguage(catalog);
   applyLanguage(ui.language.value);
-  setStatus("disconnected");
+  setStatus("disconnected"); // también pone al día el módulo de clonación
+}
+
+/** Tras crear, editar o borrar una voz: actualiza solo los TTS y conserva lo elegido. */
+async function reloadVoices() {
+  const response = await fetch("/models");
+  if (!response.ok) throw new Error(`No se pudo actualizar el catálogo (HTTP ${response.status})`);
+  catalog = (await response.json()) as Catalog;
+  const options = optionsFor(catalog, "tts", ui.language.value);
+  const chosen = ui.selects.tts.value;
+  const usable = options.some((o) => o.id === chosen && !o.disabled);
+  fillSelect(ui.selects.tts, options);
+  ui.selects.tts.value = usable ? chosen : defaultSelection(catalog, ui.language.value).tts;
+  renderInfo("tts");
+  updateToggle();
 }
 
 ui.language.addEventListener("change", () => applyLanguage(ui.language.value));
@@ -545,6 +565,44 @@ ui.mic.addEventListener("click", () => {
   renderVoice();
 });
 
+// ------------------------------------------------------------------ módulos
+
+const cloning = initCloning({
+  unavailable: (id) => {
+    const option = catalog?.tts.find((o) => o.id === optionId(id));
+    return option && !option.available ? option.reason : null;
+  },
+  onChange: reloadVoices,
+  onUse: (id) => {
+    ui.selects.tts.value = optionId(id);
+    renderInfo("tts");
+    updateToggle();
+    location.hash = "#voz";
+    ui.selects.tts.focus();
+  },
+  onBusy: (busy) => {
+    generating = busy;
+    updateToggle();
+  },
+});
+
+/** Solo cambia lo que se ve: la conversación en curso sigue. */
+function showModule(module: Module) {
+  document.documentElement.dataset.modulo = module;
+  $("modulo-clonacion").hidden = module !== "clonacion";
+  $("module-title").textContent = MODULES[module].title;
+  $("module-subtitle").textContent = MODULES[module].subtitle;
+  document.title = `ollinmind · ${MODULES[module].title}`;
+  document.querySelectorAll("nav a").forEach((a) => {
+    if (a.getAttribute("href") === `#${module}`) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  });
+  if (module !== "clonacion") cloning.leave();
+  scrollTo(0, 0);
+}
+
+window.addEventListener("hashchange", () => showModule(moduleFrom(location.hash)));
+showModule(moduleFrom(location.hash));
 initTheme($<HTMLButtonElement>("theme"));
 startMobius($<HTMLCanvasElement>("mobius"), (now) => voiceMeter.read(now));
 renderVoice();

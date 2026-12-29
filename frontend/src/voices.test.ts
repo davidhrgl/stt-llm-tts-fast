@@ -1,0 +1,87 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  type Draft,
+  MAX_BYTES,
+  createVoice,
+  deleteVoice,
+  downloadName,
+  draftProblem,
+  formatClock,
+  listVoices,
+  micErrorMessage,
+  speechProblem,
+  voiceDetail,
+} from "./voices";
+
+const draft = (changes: Partial<Draft> = {}): Draft => ({
+  name: "Mi voz", transcript: "", consent: true, audio: new Blob(["x"]), ...changes,
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("formulario", () => {
+  it("solo se puede crear con audio, nombre y confirmación", () => {
+    expect(draftProblem(draft())).toBeNull(); // la transcripción es opcional
+    expect(draftProblem(draft({ audio: null }))).toContain("Graba o sube");
+    expect(draftProblem(draft({ name: "  " }))).toContain("nombre");
+    expect(draftProblem(draft({ consent: false }))).toContain("permiso");
+    expect(draftProblem(draft({ audio: { size: MAX_BYTES + 1 } as Blob }))).toContain("20 MB");
+  });
+
+  it("el cronómetro no pasa del límite", () => {
+    expect(formatClock(0)).toBe("0:00 / 0:30");
+    expect(formatClock(9.9)).toBe("0:09 / 0:30");
+    expect(formatClock(30.4)).toBe("0:30 / 0:30");
+  });
+
+  it("describe una voz", () => {
+    const voice = { id: "a", name: "A", transcript: "Hola.", duration_seconds: 12, created_at: "" };
+    expect(voiceDetail(voice)).toBe("12,0 s · «Hola.»");
+  });
+
+  it("explica por qué no se puede grabar", () => {
+    expect(micErrorMessage(new DOMException("", "NotAllowedError"))).toContain("permiso");
+    expect(micErrorMessage(new DOMException("", "NotFoundError"))).toContain("ningún micrófono");
+    expect(micErrorMessage("otro")).toContain("subir un archivo");
+  });
+});
+
+describe("generar audio", () => {
+  const ready = { voice: "a", text: "Hola", inSession: false, unavailable: null };
+
+  it("dice qué falta", () => {
+    expect(speechProblem(ready)).toBeNull();
+    expect(speechProblem({ ...ready, voice: "" })).toContain("clona una voz");
+    expect(speechProblem({ ...ready, text: "  " })).toContain("Escribe");
+    expect(speechProblem({ ...ready, inSession: true })).toContain("Termina la conversación");
+    expect(speechProblem({ ...ready, unavailable: "falta el modelo" })).toContain("falta el modelo");
+  });
+
+  it("nombra la descarga", () => {
+    expect(downloadName("Mi voz", "¡Hola, mañana!")).toBe("mi-voz-hola-manana.wav");
+    expect(downloadName("声", "…")).toBe("audio.wav");
+    expect(downloadName("a", "b ".repeat(80)).length).toBeLessThanOrEqual(54);
+  });
+});
+
+describe("API", () => {
+  it("envía el formulario completo", async () => {
+    const fetch = vi.fn(async () => Response.json({ id: "a" }, { status: 201 }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await createVoice(draft({ transcript: "Hola." }))).toEqual({ id: "a" });
+    const [path, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    const form = init.body as FormData;
+    expect([path, init.method]).toEqual(["/voices", "POST"]);
+    expect([form.get("name"), form.get("transcript"), form.get("consent")]).toEqual(["Mi voz", "Hola.", "true"]);
+    expect(form.get("audio")).toBeInstanceOf(Blob);
+  });
+
+  it("muestra el motivo del backend", async () => {
+    vi.stubGlobal("fetch", async () => Response.json({ detail: { message: "Casi no se oye" } }, { status: 422 }));
+    await expect(createVoice(draft())).rejects.toThrow("Casi no se oye");
+    vi.stubGlobal("fetch", async () => new Response("<html>", { status: 502 }));
+    await expect(deleteVoice("a")).rejects.toThrow("HTTP 502");
+    vi.stubGlobal("fetch", async () => { throw new TypeError("Failed to fetch"); });
+    await expect(listVoices()).rejects.toThrow("no responde");
+  });
+});

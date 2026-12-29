@@ -17,13 +17,13 @@ API en FastAPI + pipeline de voz con Pipecat (VAD → fin de turno → STT → L
 - Voces de Piper en `models/piper/` (archivos `.onnx` y `.onnx.json`), desde [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices):
   - `es_MX-claude-high` (`es/es_MX/claude/high/`)
   - `en_US-amy-medium` (`en/en_US/amy/medium/`)
-- Modelos de STT y TTS descargados (Whisper, Qwen3-ASR, Parakeet, Cohere Transcribe y Orukeet van a la caché de Hugging Face; Kokoro a `models/kokoro/`, Supertonic a `models/supertonic/` y Ribbon 1 a `models/ribbon/`). Todo junto son unos 14 GB:
+- Modelos de STT y TTS descargados (Whisper, Qwen3-ASR, Parakeet, Cohere Transcribe, Orukeet y Qwen3-TTS van a la caché de Hugging Face; Kokoro a `models/kokoro/`, Supertonic a `models/supertonic/` y Ribbon 1 a `models/ribbon/`). Todo junto son unos 16 GB:
   ```bash
   uv run python -m scripts.download_models
   ```
-  Para bajar solo algunos: `--only whisper-small kokoro` (nombres: `whisper-small`, `whisper-turbo`, `qwen3-asr-0.6b`, `qwen3-asr-1.7b`, `parakeet-v3`, `cohere-nano`, `orukeet`, `ribbon-1`, `kokoro`, `supertonic`). Una opción sin descargar aparece en la interfaz como no disponible, con este comando como motivo.
+  Para bajar solo algunos: `--only whisper-small kokoro` (nombres: `whisper-small`, `whisper-turbo`, `qwen3-asr-0.6b`, `qwen3-asr-1.7b`, `parakeet-v3`, `cohere-nano`, `orukeet`, `ribbon-1`, `kokoro`, `supertonic`, `qwen3-tts`). Una opción sin descargar aparece en la interfaz como no disponible, con este comando como motivo.
 - Cohere Transcribe y Orukeet son conversiones a MLX hechas por terceros: el script baja una revisión fijada (`HF_REVISIONS` en `app/registry.py`) y solo esa cuenta como descargada. El archivo de Ribbon 1 se extrae solo si su SHA-256 es el publicado.
-- Para los STT Qwen3-ASR, Parakeet, Cohere Transcribe y Orukeet: un Mac con Apple Silicon (corren con MLX en la GPU). En otra máquina aparecen como no disponibles y el resto del catálogo funciona igual.
+- Para los STT Qwen3-ASR, Parakeet, Cohere Transcribe y Orukeet, y para las voces clonadas: un Mac con Apple Silicon (corren con MLX en la GPU). En otra máquina aparecen como no disponibles y el resto del catálogo funciona igual.
 
 ### Modelos del catálogo
 
@@ -42,6 +42,7 @@ API en FastAPI + pipeline de voz con Pipecat (VAD → fin de turno → STT → L
 | `piper-es` / `piper-en` (por defecto) | TTS | Piper, CPU | uno cada una | — |
 | `kokoro` | TTS | Kokoro 82M con `kokoro-onnx`, CPU (voces `ef_dora` / `af_heart`) | es, en | — |
 | `supertonic` | TTS | Supertonic 3, ONNX en CPU (voces `F1` / `F2`) | es, en | — |
+| `voice-<id>` (una por voz creada) | TTS | Voz clonada: Qwen3-TTS 0.6B Base, 8 bits, con `mlx-audio` | es, en | Apple Silicon |
 
 **STT que detectan el idioma solos:** Parakeet, Orukeet y Ribbon 1 no permiten fijar el idioma de la sesión y suelen tomar por inglés una respuesta muy corta en español (un «Sí» suelto sale como «See» o «So you»). El catálogo lo indica en el nombre.
 
@@ -67,6 +68,12 @@ uv run uvicorn app.main:app --port 8000
 | `POST` | `/session` | Recibe la oferta WebRTC (`sdp`, `type`) y en `requestData` el idioma y los modelos (`language`, `stt`, `llm`, `tts`, todos opcionales). Cierra la sesión anterior, carga y calienta los modelos y devuelve la respuesta WebRTC con `session_id`. Selección inválida → `422` con `{category, message}` |
 | `PATCH` | `/session` | Candidatas ICE de la sesión (`pc_id`, `candidates`) |
 | `GET` | `/charts/{id}.png` | Gráfico de una tarea. Están en memoria hasta que se inicia otra sesión |
+| `GET` | `/voices` | Voces clonadas: `id`, `name`, `transcript`, `duration_seconds`, `created_at` |
+| `POST` | `/voices` | Crea una voz. Formulario con `audio`, `name`, `consent=true` y, si se quiere, `transcript` |
+| `PATCH` | `/voices/{id}` | Corrige `name` o `transcript` |
+| `DELETE` | `/voices/{id}` | Borra la voz y sus archivos. `409` si la usa la sesión activa |
+| `GET` | `/voices/{id}/reference` | WAV con el fragmento original |
+| `POST` | `/voices/{id}/speech` | WAV con `text` (máximo 1000 caracteres) dicho en `language`. `409` con una sesión activa |
 
 Durante la sesión, cada turno se envía al navegador como mensaje RTVI `server-message` con `type: "turn-metrics"` y se escribe en el log como una línea `turn-metrics {...}`.
 
@@ -85,6 +92,22 @@ Todas parten de **t0**, el fin real de la voz del usuario (cuando la VAD lo conf
 `stt_ms` y `turn_detection_ms` se solapan (ocurren en paralelo), por eso no se suman.
 
 En un turno que crea una tarea, `delegated` es `true`, `llm_ttft_ms` y `tts_ttfb_ms` van vacíos y el total llega hasta el aviso de inicio. Cuando el agente cuenta un resultado por iniciativa propia no se crea ningún turno.
+
+## Voces clonadas
+
+Una voz es un fragmento de 5 a 30 s y su transcripción. No se entrena ningún modelo: Qwen3-TTS recibe el fragmento como referencia en cada frase ([`app/tts_qwen3.py`](app/tts_qwen3.py)). Lo más cómodo es crearla desde el módulo **Clonación** de la interfaz. Con la API:
+
+```bash
+curl -F audio=@mi-voz.m4a -F name="Mi voz" -F consent=true http://localhost:8000/voices
+```
+
+- **Grabación:** 10–15 s en un sitio silencioso, con tono normal. Se rechaza si casi no se oye o está saturada. Formatos: WAV, MP3, M4A, WebM, OGG y FLAC, hasta 20 MB.
+- **Transcripción:** sin `transcript`, se obtiene con Whisper small. Si no coincide con el audio, la voz sale peor: revísala.
+- **Privacidad:** todo se guarda en `backend/voices/<id>/` (`reference.wav` y `voice.json`), fuera de git y sin cifrar. Borrar la voz elimina la carpeta. Nada sale de la máquina.
+- **Permiso:** clona solo tu voz o la de alguien que lo haya autorizado. `consent=true` es obligatorio y su fecha queda guardada.
+- **Generar audio:** el texto se divide por frases en trozos de hasta 200 caracteres. Cada petición carga el modelo y lo suelta: 14 s de audio tardaron 17,5 s. Los audios generados no se guardan en el servidor.
+
+Para medir el motor con un fragmento: `uv run python -m scripts.check_voice_clone voz.m4a --text "Lo que dice" --out voices/prueba` (con `--busy`, mientras el LLM genera).
 
 ## Tareas en segundo plano
 
@@ -234,6 +257,24 @@ Precisión medida aparte, sin LLM en marcha: 28 frases con tres voces sintética
 | qwen3-asr-0.6b | 3,3 % | 4,3 % | 2,5 % |
 | whisper-small | 5,0 % | 7,0 % | 1,4 % |
 
+### Voz clonada (cambio `add-voice-cloning`, cliente e2e, 2026-12-25)
+
+Cinco turnos por fila con qwen3-4b y una voz clonada de un fragmento sintético de 14,5 s. Medianas en ms de los turnos completos.
+
+| STT | TTS | Idioma | turno | `stt_ms` | `llm_ttft_ms` | `tts_ttfb_ms` | `total_ms` | Completos |
+|---|---|---|---|---|---|---|---|---|
+| whisper-small | piper-es (referencia) | es | 1046 | 1046 | 153 | 343 | **1463** | 5 de 5 |
+| whisper-small | clonada | es | 1185 | 1184 | 198 | 1205 | **2681** | 5 de 5 |
+| whisper-small | clonada | en | 1137 | 1137 | 167 | 1259 | **2772** | 5 de 5 |
+| parakeet-v3 | clonada | es | 817 | 815 | 210 | 1836 | **3131** | 3 de 5 |
+
+- **Combinación recomendada: `whisper-small`.** Los STT de MLX comparten hilo y GPU con la síntesis: con Parakeet se perdieron turnos en español y, en inglés, no se completó ninguno de cuatro. No se midieron los demás STT de MLX.
+- **Primer audio:** ~1,2 s, unos 0,9 s más que Piper. Aislada, la síntesis tarda 0,5 s; en la conversación compite por la GPU con el LLM, que sigue escribiendo la respuesta.
+- **Memoria del backend** (más Ollama): con Whisper, 3,3 GB entre frases y picos de 5,6 GB; con Parakeet, picos de 8,6 GB. Tras generar un audio suelto vuelve a menos de 1 GB. En 16 GB el sistema usa swap: conviene cerrar otras aplicaciones.
+- **Interrupción:** el agente se calla y responde a la frase nueva.
+- La fila en inglés con Whisper y la de Parakeet en inglés son anteriores a vaciar la memoria de MLX tras cada frase; las demás de la voz clonada, posteriores.
+- Falta medir y escuchar con una voz real.
+
 ## Problemas conocidos
 
 - **Whisper inventa frases cortas:** en algunas sesiones de prueba aparecieron turnos de usuario que el cliente no envió («Wait one more thing», «¡Espera! Otra cosa»), tras una interrupción. Es una alucinación conocida de Whisper con audio casi en silencio; no se vio con Qwen3-ASR ni Parakeet.
@@ -270,6 +311,12 @@ Añadidos en `add-cohere-orukeet-ribbon-stt`:
 | Orukeet 0.6B (pesos) | CC-BY-SA-4.0 | Atribuir a Oruk AI y a NVIDIA (Parakeet, CC-BY-4.0) y publicar con la misma licencia los pesos derivados |
 | Ribbon 1 (pesos) | **AGPL-3.0** o licencia comercial | Si se ofrece por red un servicio con él, puede obligar a publicar el código. Para evitarlo, no descargarlo o pedir la licencia comercial |
 | `sherpa-onnx` 2.0.4 (código) | Apache-2.0 | — |
+
+Añadido en `add-voice-cloning`:
+
+| Componente | Licencia | Condiciones |
+|---|---|---|
+| Qwen3-TTS 0.6B Base (pesos, conversión de `mlx-community`) | Apache-2.0 | La licencia no limita qué voz se clona; hazlo solo con permiso de su dueño |
 
 ## Pipecat: versión y nombres confirmados
 

@@ -39,6 +39,16 @@ API_PORT=8010 WEB_PORT=5180 npm run dev
 
 4. El botón redondo del micrófono lo silencia y lo reactiva. Solo funciona con la sesión lista y cada sesión empieza con el micrófono activo. Si lo silencias a mitad de una frase, el agente responde a lo que ya habías dicho.
 
+### Clonación
+
+La barra lateral tiene dos módulos: **Voz** (`#voz`), la conversación, y **Clonación** (`#clonacion`). Cambiar de uno a otro no corta la conversación, pero mientras dura no se puede generar audio.
+
+- **Clonar una voz:** graba leyendo el texto propuesto (se para solo a los 30 s) o sube un archivo. Si dejas vacío el texto del audio, se transcribe solo y se abre para que lo corrijas. Pide un nombre y confirmar que tienes permiso.
+- **Generar audio:** hasta 1000 caracteres. Los resultados se escuchan y descargan en WAV; se pierden al recargar la página.
+- **Biblioteca de voces:** el fragmento original, editar nombre y texto, borrar, y **Usar en conversación**, que abre «Voz» con esa voz elegida como TTS.
+
+El código está en [`src/cloning.ts`](src/cloning.ts) (pantalla), [`src/voices.ts`](src/voices.ts) (API y reglas) y [`src/modules.ts`](src/modules.ts) (navegación).
+
 ### Tareas
 
 Cuando pides datos de Recursos Humanos, el agente crea una tarea y sigue conversando. El panel **Tareas** muestra una tarjeta por tarea, la más reciente primero, con sus pasos y lo que tardó cada uno:
@@ -93,7 +103,7 @@ npm test
 npm run typecheck
 ```
 
-Las pruebas cubren la lógica sin DOM: catálogo, mediana y meta de 800 ms ([`src/catalog.ts`](src/catalog.ts)), textos de estado y etiquetas ([`src/view.ts`](src/view.ts)), elección del modo ([`src/theme.ts`](src/theme.ts)), tareas ([`src/tasks.ts`](src/tasks.ts)) y análisis de la voz ([`src/voice-level.ts`](src/voice-level.ts)).
+Las pruebas cubren la lógica sin DOM: catálogo, mediana y meta de 800 ms ([`src/catalog.ts`](src/catalog.ts)), textos de estado y etiquetas ([`src/view.ts`](src/view.ts)), elección del modo ([`src/theme.ts`](src/theme.ts)), tareas ([`src/tasks.ts`](src/tasks.ts)), voces clonadas ([`src/voices.ts`](src/voices.ts)) y análisis de la voz ([`src/voice-level.ts`](src/voice-level.ts)).
 
 ## Coste de la banda
 

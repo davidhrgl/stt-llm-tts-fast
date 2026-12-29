@@ -13,6 +13,7 @@ export default defineConfig({
       "/models": target,
       "/session": target,
       "/charts": target,
+      "/voices": target,
     },
   },
 });

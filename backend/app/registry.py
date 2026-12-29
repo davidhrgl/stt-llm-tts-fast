@@ -2,7 +2,8 @@
 
 Cada opción sabe comprobar si está lista (`check`) y crear su servicio de Pipecat
 para un idioma (`create`). Para agregar un modelo basta con añadir una entrada a
-`OPTIONS`: la API y la interfaz lo muestran sin más cambios.
+`OPTIONS`: la API y la interfaz lo muestran sin más cambios. Las voces clonadas
+(`app/voices.py`) se suman en cada consulta, porque se crean con el backend en marcha.
 """
 
 from __future__ import annotations
@@ -19,6 +20,8 @@ from typing import Any
 
 import httpx
 
+from app import voices
+
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 PIPER_DIR = BACKEND_DIR / "models" / "piper"
 KOKORO_DIR = BACKEND_DIR / "models" / "kokoro"
@@ -30,11 +33,13 @@ PARAKEET_REPO = "mlx-community/parakeet-tdt-0.6b-v3"
 ORUKEET_REPO = "itsreidar/orukeet-mlx"
 COHERE_REPO = "mlx-community/cohere-transcribe-2.0-nano-bf16"
 RIBBON_REPO = "OpenWhispr/ribbon-1"
-# Revisiones fijadas: Orukeet y Cohere son conversiones de terceros que podrían cambiar.
+QWEN3_TTS_REPO = "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit"
+# Revisiones fijadas: son conversiones de terceros que podrían cambiar.
 HF_REVISIONS = {
     ORUKEET_REPO: "17894066e1d148997bfc93a4d41c605ca1b0475d",
     COHERE_REPO: "c1deba980735741aa1bbfc82dd915a97aeb04154",
     RIBBON_REPO: "54e728bc1eaa755c71c825240fd751088f534d08",
+    QWEN3_TTS_REPO: "50f45ef0047cde7e84c2ef04326acb8ada2436a7",
 }
 # La carpeta lleva la revisión: si cambia la fijada, la anterior no cuenta como descargada.
 RIBBON_DIR = BACKEND_DIR / "models" / "ribbon" / HF_REVISIONS[RIBBON_REPO][:12]
@@ -354,6 +359,11 @@ async def kokoro_warm_up(service: Any, language: str) -> None:
 async def supertonic_warm_up(service: Any, language: str) -> None:
     await asyncio.to_thread(service.synthesize_sync, WARMUP_TEXT[language])
 
+
+async def cloned_voice_warm_up(service: Any, language: str) -> None:
+    await service.warm_up()
+
+
 # ---------------------------------------------------------------- calentamiento
 
 
@@ -574,8 +584,56 @@ OPTIONS += [
 ]
 
 
+# ---------------------------------------------------------------- voces clonadas
+
+
+def voice_option_id(voice_id: str) -> str:
+    return f"voice-{voice_id}"
+
+
+def cloned_voice_check(voice: voices.Voice) -> Callable[[], Awaitable[CheckResult]]:
+    async def check() -> CheckResult:
+        available, reason = await mlx_check("mlx_audio", QWEN3_TTS_REPO)()
+        if not available:
+            return available, reason
+        # Sin esta carpeta el modelo carga, pero no puede usar el fragmento.
+        if hf_local_path(QWEN3_TTS_REPO, "speech_tokenizer/model.safetensors") is None:
+            return False, f"Descarga incompleta de '{QWEN3_TTS_REPO}': {DOWNLOAD_HINT}"
+        if not voice.reference.exists():
+            return False, "Falta el audio de esta voz: bórrala y créala de nuevo"
+        return True, None
+
+    return check
+
+
+def cloned_voice_option(voice: voices.Voice) -> ModelOption:
+    def create(language: str):
+        from app.tts_qwen3 import ClonedVoiceTTSService
+
+        return ClonedVoiceTTSService(
+            model_path=hf_local_path(QWEN3_TTS_REPO), voice=voice, language=language
+        )
+
+    return ModelOption(
+        id=voice_option_id(voice.id),
+        category="tts",
+        name=f"{voice.name} (clonada)",
+        license="Apache-2.0 · usar solo con tu voz o con permiso de su dueño",
+        languages=("es", "en"),
+        default_for=(),
+        check=cloned_voice_check(voice),
+        create=create,
+        warm_up=cloned_voice_warm_up,
+    )
+
+
+def options() -> list[ModelOption]:
+    """El catálogo completo: las opciones fijas y una por cada voz clonada."""
+    return OPTIONS + [cloned_voice_option(v) for v in voices.list_voices()]
+
+
 def get_option(category: str, option_id: str) -> ModelOption | None:
-    return next((o for o in OPTIONS if o.category == category and o.id == option_id), None)
+    return next((o for o in options() if o.category == category and o.id == option_id), None)
 
 
 def default_option(category: str, language: str) -> ModelOption:
@@ -590,7 +648,8 @@ def defaults() -> dict[str, dict[str, str]]:
 
 async def catalog() -> dict[str, Any]:
     """Respuesta de GET /models: idiomas, opciones por categoría y valores por defecto."""
-    results = await asyncio.gather(*(o.check() for o in OPTIONS))
+    current = options()
+    results = await asyncio.gather(*(o.check() for o in current))
     data: dict[str, Any] = {
         "languages": [
             {"id": lang.id, "name": lang.name, "default": lang.default} for lang in LANGUAGES
@@ -600,7 +659,7 @@ async def catalog() -> dict[str, Any]:
     for cat in CATEGORIES:
         data[cat] = [
             o.to_dict(available, reason)
-            for o, (available, reason) in zip(OPTIONS, results, strict=True)
+            for o, (available, reason) in zip(current, results, strict=True)
             if o.category == cat
         ]
     return data

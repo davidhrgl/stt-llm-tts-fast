@@ -17,5 +17,8 @@ models/
 *.bin
 recordings/
 
+# Voces clonadas (dato biométrico) y muestras de la prueba
+backend/voices/
+
 # Sistema
 .DS_Store

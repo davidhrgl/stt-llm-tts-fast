@@ -26,10 +26,11 @@ from app.charts import ChartStore
 from app.ice import allow_loopback_candidates
 from app.metrics import TurnTimer, make_observer
 from app.pipeline import Services, build_pipeline, create_services, warm_up
-from app.registry import Selection
-from app.stt_mlx import release_mlx_memory
+from app.registry import QWEN3_TTS_REPO, Selection, hf_local_path, voice_option_id
+from app.stt_mlx import MLX_EXECUTOR, release_mlx_memory
 from app.subagent import ollama_chat
 from app.tasks import TaskManager
+from app.voices import Voice, delete_voice, wav_bytes
 
 allow_loopback_candidates()
 
@@ -42,6 +43,10 @@ class ActiveSession:
     worker: PipelineWorker
     run_task: asyncio.Task = field(repr=False)
     tasks: TaskManager | None = field(default=None, repr=False)
+
+
+class SessionActiveError(RuntimeError):
+    """La sesión activa impide la operación; el mensaje dice por qué."""
 
 
 class SessionManager:
@@ -101,6 +106,32 @@ class SessionManager:
     async def close(self) -> None:
         async with self._lock:
             await self._close_active("cierre del servidor")
+
+    async def speak_with_voice(self, voice: Voice, text: str, language: str) -> bytes:
+        """WAV con el texto dicho por una voz clonada. Nunca a la vez que una sesión."""
+        from app.tts_qwen3 import synthesize_once
+
+        async with self._lock:
+            if self._active is not None:
+                raise SessionActiveError("Termina la conversación para generar audio")
+            try:
+                samples = await asyncio.get_running_loop().run_in_executor(
+                    MLX_EXECUTOR,
+                    synthesize_once,
+                    hf_local_path(QWEN3_TTS_REPO),
+                    voice,
+                    text,
+                    language,
+                )
+            finally:
+                await asyncio.to_thread(release_mlx_memory)
+            return await asyncio.to_thread(wav_bytes, samples)
+
+    async def delete_voice(self, voice_id: str) -> None:
+        async with self._lock:
+            if self._active and self._active.selection.tts.id == voice_option_id(voice_id):
+                raise SessionActiveError("La conversación actual usa esta voz: termínala primero")
+            await asyncio.to_thread(delete_voice, voice_id)
 
     # ------------------------------------------------------------------ interno
 

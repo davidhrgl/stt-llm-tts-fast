@@ -1,0 +1,130 @@
+// Voces clonadas: llamadas a la API y lógica del formulario, sin DOM para poder probarla.
+
+export interface Voice {
+  id: string;
+  name: string;
+  transcript: string;
+  duration_seconds: number;
+  created_at: string;
+}
+
+export const MIN_SECS = 5;
+export const MAX_SECS = 30;
+/** Igual que en el backend: evita subir un archivo que va a rechazar. */
+export const MAX_BYTES = 20 * 1024 * 1024;
+
+/** Texto para leer al grabar: unos 15 segundos con pausas y entonación variada. */
+export const READING_TEXT =
+  "Hoy salí a caminar temprano porque quería ver el amanecer. El aire estaba fresco y las calles, " +
+  "todavía vacías. ¿Sabes qué fue lo mejor? Al volver preparé café, abrí la ventana y me senté a " +
+  "leer un rato, sin ninguna prisa.";
+
+/** Sin procesar: la supresión de ruido y la ganancia automática alteran el timbre. */
+export const RECORDING_CONSTRAINTS: MediaStreamConstraints = {
+  audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
+};
+
+export const optionId = (voiceId: string) => `voice-${voiceId}`;
+
+export interface Draft {
+  name: string;
+  transcript: string;
+  consent: boolean;
+  audio: Blob | null;
+}
+
+/** Qué falta para poder crear la voz, o null si está completa. */
+export function draftProblem(draft: Draft): string | null {
+  if (!draft.audio) return "Graba o sube un fragmento";
+  if (draft.audio.size > MAX_BYTES) return "El archivo es demasiado grande: máximo 20 MB";
+  if (!draft.name.trim()) return "Ponle un nombre a la voz";
+  if (!draft.consent) return "Confirma que es tu voz o que tienes permiso";
+  return null;
+}
+
+/** Máximo de caracteres que admite el backend al generar audio. */
+export const MAX_TEXT_CHARS = 1000;
+
+/** Qué impide generar audio, o null si se puede. */
+export function speechProblem(state: {
+  voice: string;
+  text: string;
+  inSession: boolean;
+  unavailable: string | null;
+}): string | null {
+  if (!state.voice) return "Primero clona una voz";
+  if (state.unavailable) return `No se puede usar: ${state.unavailable}`;
+  if (state.inSession) return "Termina la conversación para generar audio";
+  if (!state.text.trim()) return "Escribe el texto que quieres escuchar";
+  return null;
+}
+
+/** «Mi voz», «Hola a todos» → `mi-voz-hola-a-todos.wav` */
+export function downloadName(voice: string, text: string): string {
+  const words = `${voice} ${text}`
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .match(/[a-z0-9]+/g);
+  return `${(words ?? ["audio"]).join("-").slice(0, 50).replace(/-$/, "")}.wav`;
+}
+
+export function formatClock(secs: number): string {
+  const whole = Math.min(Math.floor(secs), MAX_SECS);
+  return `0:${String(whole).padStart(2, "0")} / 0:${MAX_SECS}`;
+}
+
+export function voiceDetail(voice: Voice): string {
+  return `${voice.duration_seconds.toFixed(1).replace(".", ",")} s · «${voice.transcript}»`;
+}
+
+export function micErrorMessage(err: unknown): string {
+  const name = err instanceof Error ? err.name : "";
+  if (name === "NotAllowedError")
+    return "El navegador no tiene permiso para usar el micrófono. Permítelo o sube un archivo.";
+  if (name === "NotFoundError") return "No se encontró ningún micrófono. Conéctalo o sube un archivo.";
+  return "No se pudo grabar con el micrófono. Puedes subir un archivo.";
+}
+
+// ------------------------------------------------------------------ API
+
+async function request(path: string, init?: RequestInit): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetch(path, init);
+  } catch {
+    throw new Error("El backend no responde. ¿Está en marcha la API?");
+  }
+  if (response.ok) return response;
+  const body = await response.json().catch(() => null);
+  throw new Error(body?.detail?.message ?? `Error del backend (HTTP ${response.status})`);
+}
+
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+export const listVoices = async (): Promise<Voice[]> => (await request("/voices")).json();
+
+export async function createVoice(draft: Draft): Promise<Voice> {
+  const form = new FormData();
+  form.append("audio", draft.audio!);
+  form.append("name", draft.name);
+  form.append("transcript", draft.transcript);
+  form.append("consent", String(draft.consent));
+  return (await request("/voices", { method: "POST", body: form })).json();
+}
+
+export const updateVoice = async (id: string, changes: { name: string; transcript: string }): Promise<Voice> =>
+  (await request(`/voices/${id}`, json("PATCH", changes))).json();
+
+export async function deleteVoice(id: string): Promise<void> {
+  await request(`/voices/${id}`, { method: "DELETE" });
+}
+
+export const generateSpeech = async (id: string, text: string, language: string): Promise<Blob> =>
+  (await request(`/voices/${id}/speech`, json("POST", { text, language }))).blob();
+
+export const referenceUrl = (id: string) => `/voices/${id}/reference`;

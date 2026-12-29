@@ -1,13 +1,13 @@
 """Descarga los modelos del catálogo para usarlos sin internet.
 
-- Whisper, Qwen3-ASR, Parakeet, Orukeet y Cohere van a la caché de Hugging Face.
+- Whisper, Qwen3-ASR, Parakeet, Orukeet, Cohere y Qwen3-TTS van a la caché de Hugging Face.
 - Kokoro va a `models/kokoro/`, Supertonic a `models/supertonic/` y Ribbon 1 a
   `models/ribbon/`.
 - Los modelos de Ollama se descargan con `ollama pull` y las voces de Piper
   se guardan en `models/piper/` (ver README).
 
 Uso:
-    uv run python -m scripts.download_models              # todo (~14 GB)
+    uv run python -m scripts.download_models              # todo (~16 GB)
     uv run python -m scripts.download_models --only kokoro qwen3-asr-0.6b
 """
 
@@ -29,6 +29,7 @@ from app.registry import (
     ORUKEET_REPO,
     PARAKEET_REPO,
     QWEN3_ASR_REPOS,
+    QWEN3_TTS_REPO,
     RIBBON_DIR,
     RIBBON_FILES,
     RIBBON_REPO,
@@ -137,6 +138,7 @@ MODELS = {
     "ribbon-1": ribbon,
     "kokoro": kokoro,
     "supertonic": supertonic,
+    "qwen3-tts": hf_snapshot(QWEN3_TTS_REPO),
 }
 
 

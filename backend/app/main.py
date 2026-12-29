@@ -4,15 +4,19 @@
 - POST  /session  oferta WebRTC + idioma y modelos → respuesta WebRTC y session_id.
 - PATCH /session  candidatas ICE de la sesión (las envía el cliente JS de Pipecat).
 - GET   /charts/{id}.png  gráfico creado por un subagente en la última sesión.
+- GET, POST /voices y PATCH, DELETE /voices/{id}  voces clonadas.
+- GET   /voices/{id}/reference  WAV con el fragmento original.
+- POST  /voices/{id}/speech  WAV con un texto dicho por esa voz.
 """
 
+import asyncio
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import Body, FastAPI, HTTPException, Response
+from fastapi import Body, FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
-from app import registry
+from app import registry, voices
 
 
 @asynccontextmanager
@@ -113,3 +117,102 @@ async def patch_session(body: dict[str, Any] = Body(...)):
         SmallWebRTCPatchRequest(pc_id=body["pc_id"], candidates=candidates)
     )
     return {"status": "ok"}
+
+
+# ---------------------------------------------------------------- voces clonadas
+
+MAX_SPEECH_CHARS = 1000
+WAV_HEADERS = {"Cache-Control": "no-store"}
+
+
+def _error(status_code: int, message: str) -> HTTPException:
+    return HTTPException(status_code=status_code, detail={"message": message})
+
+
+def _find_voice(voice_id: str) -> voices.Voice:
+    try:
+        return voices.get_voice(voice_id)
+    except voices.VoiceNotFound as err:
+        raise _error(404, "Esa voz no existe") from err
+
+
+@app.get("/voices")
+async def get_voices():
+    return [voice.to_dict() for voice in voices.list_voices()]
+
+
+@app.post("/voices", status_code=201)
+async def post_voice(
+    audio: UploadFile = File(...),
+    name: str = Form(""),
+    transcript: str = Form(""),
+    consent: bool = Form(False),
+):
+    """Crea una voz a partir de un fragmento; sin `transcript`, la obtiene con Whisper."""
+    data = await audio.read(voices.MAX_BYTES + 1)
+    if len(data) > voices.MAX_BYTES:
+        raise _error(413, f"El archivo es demasiado grande: máximo {voices.MAX_BYTES >> 20} MB")
+    try:
+        voice = await asyncio.to_thread(
+            voices.create_voice, name, data, transcript, consent=consent
+        )
+    except voices.VoiceError as err:
+        raise _error(422, str(err)) from err
+    return voice.to_dict()
+
+
+@app.patch("/voices/{voice_id}")
+async def patch_voice(
+    voice_id: str,
+    name: str | None = Body(None),
+    transcript: str | None = Body(None),
+):
+    """Corrige el nombre o la transcripción; se aplica en la siguiente sesión o prueba."""
+    _find_voice(voice_id)
+    try:
+        return voices.update_voice(voice_id, name, transcript).to_dict()
+    except voices.VoiceError as err:
+        raise _error(422, str(err)) from err
+
+
+@app.delete("/voices/{voice_id}", status_code=204)
+async def delete_voice(voice_id: str):
+    from app.session import SessionActiveError
+
+    _find_voice(voice_id)
+    try:
+        await get_sessions().delete_voice(voice_id)
+    except SessionActiveError as err:
+        raise _error(409, str(err)) from err
+
+
+@app.get("/voices/{voice_id}/reference")
+async def get_voice_reference(voice_id: str):
+    reference = _find_voice(voice_id).reference
+    if not reference.exists():
+        raise _error(404, "Falta el audio de esta voz: bórrala y créala de nuevo")
+    return Response(reference.read_bytes(), media_type="audio/wav", headers=WAV_HEADERS)
+
+
+@app.post("/voices/{voice_id}/speech")
+async def post_voice_speech(
+    voice_id: str, text: str = Body(...), language: str = Body(registry.DEFAULT_LANGUAGE)
+):
+    from app.session import SessionActiveError
+
+    voice = _find_voice(voice_id)
+    if language not in {lang.id for lang in registry.LANGUAGES}:
+        raise _error(422, f"El idioma '{language}' no está disponible")
+    text = text.strip()
+    if not any(char.isalnum() for char in text):
+        raise _error(422, "Escribe el texto que quieres escuchar")
+    if len(text) > MAX_SPEECH_CHARS:
+        raise _error(422, f"El texto es demasiado largo: máximo {MAX_SPEECH_CHARS} caracteres")
+    available, reason = await registry.cloned_voice_check(voice)()
+    if not available:
+        raise _error(503, reason)
+    try:
+        wav = await get_sessions().speak_with_voice(voice, text, language)
+    except SessionActiveError as err:
+        raise _error(409, str(err)) from err
+    return Response(wav, media_type="audio/wav", headers=WAV_HEADERS)

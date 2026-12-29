@@ -99,6 +99,26 @@ option { background: var(--fondo); color: var(--texto); }
   option:disabled { opacity: .6; cursor: not-allowed; } option:enabled:hover, option:focus-visible { background: var(--yo); outline: 0; } option:checked { background: var(--lima); color: var(--navy); font-weight: 700; }
 }
 .nota { margin-top: 14px; }
+.secundario { display: inline-flex; align-items: center; min-height: 38px; padding: 0 16px; border-radius: 99px; background: var(--campo); border: 1.5px solid var(--borde); color: inherit; font-size: 13px; font-weight: 700; text-decoration: none; transition: border-color .15s; }
+.secundario:not(:disabled):hover { border-color: var(--violeta); } .secundario:disabled { opacity: .5; cursor: not-allowed; }
+
+/* Módulo «Clonación»: ocupa el sitio de los paneles de «Voz» */
+[data-modulo=clonacion] :is(.sesion, .voz, .tareas, .medianas, .turnos, .chat) { display: none; }
+[data-modulo=clonacion] .app { grid-template: "rail" "barra" "clonacion" 1fr / minmax(0, 1fr); }
+.clonacion { grid-area: clonacion; display: grid; align-content: start; gap: 24px; margin: 24px; min-width: 0; } .clonacion > section { min-width: 0; }
+.clonacion form { display: grid; gap: 14px; margin-top: 14px; }
+.clonacion label { display: grid; gap: 6px; min-width: 0; font-size: 13px; font-weight: 700; } .clonacion select { margin-top: 0; }
+.clonacion .casilla { display: flex; align-items: center; gap: 10px; font-weight: 500; } .casilla input { flex: none; width: 20px; height: 20px; accent-color: var(--violeta); }
+.clonacion :is(input[type=text], textarea) { width: 100%; padding: 10px 14px; border-radius: 12px; border: 1.5px solid var(--borde); background: var(--campo); color: inherit; font: inherit; font-size: 14px; font-weight: 500; resize: vertical; }
+.clonacion input[type=file] { max-width: 100%; font: inherit; font-weight: 400; } .clonacion ::placeholder { color: var(--suave); opacity: 1; }
+.clonacion ::file-selector-button { min-height: 38px; margin-right: 12px; padding: 0 16px; border-radius: 99px; background: var(--campo); border: 1.5px solid var(--borde); color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.clonacion blockquote { padding: 12px 16px; border-left: 3px solid var(--violeta); border-radius: 0 12px 12px 0; background: var(--campo); font-size: 15px; }
+.clonacion audio { display: block; width: 100%; height: 40px; }
+.acciones { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } #clone-clock { font-variant-numeric: tabular-nums; } #speech-count { margin-left: auto; font-variant-numeric: tabular-nums; }
+#clone-record[data-recording=true] { background: var(--violeta); color: var(--navy); border-color: transparent; }
+.mensaje:not(:empty) { margin-top: 14px; font-weight: 500; } .mensaje.problema { padding: 10px 14px; border-radius: 12px; background: var(--activo); color: var(--sobre-activo); }
+.lista { list-style: none; margin-top: 14px; padding: 0; display: grid; gap: 12px; }
+.lista > li { display: grid; gap: 8px; padding: 14px 16px; border-radius: 16px; background: var(--bot); overflow-wrap: anywhere; }
 
 .voz { position: relative; overflow: hidden; height: 460px; background: var(--escena); display: flex; flex-direction: column; justify-content: space-between; }
 #mobius { position: absolute; inset: 0; width: 100%; height: 100%; transition: opacity .6s; }
@@ -172,7 +192,12 @@ tbody:empty + tfoot { display: none; }
   .voz { height: clamp(460px, 54vh, 760px); transition: height .4s; }
   .app:has(#tasks:not([hidden])) .voz { height: clamp(330px, 36vh, 760px); }   /* deja ver las tareas sin desplazar */
 }
-@media (min-width: 1700px) { .campos { grid-template-columns: repeat(4, 1fr); } }
+@media (min-width: 1100px) {
+  [data-modulo=clonacion] .app { grid-template: "rail barra" 64px "rail clonacion" minmax(0, 1fr) / 104px minmax(0, 1fr); }
+  .clonacion { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); grid-template-rows: auto 1fr; margin: 24px 32px 32px; max-width: 1500px; }
+  .clonar { grid-row: 1 / 3; align-self: start; }
+}
+@media (min-width: 1700px) { .sesion .campos { grid-template-columns: repeat(4, 1fr); } }
 @media (min-width: 2300px) {                                  /* ultrawide: banda a la izquierda, métricas al lado */
   .app { grid-template: "rail barra barra chat" 64px "rail sesion sesion chat" auto "rail voz medianas chat" auto "rail voz turnos chat" minmax(0, 1fr) "rail tareas turnos chat" auto / 112px minmax(0, 1.35fr) minmax(810px, 1fr) clamp(360px, 18.5vw, 640px); }
   .voz, .app:has(#tasks:not([hidden])) .voz { height: auto; min-height: 385px; margin: 24px 0 0 32px; } .tareas { height: 290px; margin: 24px 0 32px 32px; } #tasks { grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); align-items: start; max-height: none; } .medianas { margin-left: 24px; } .turnos { margin-left: 24px; }
